@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.script.GhidraScript;
+import ghidra.app.script.GhidraScriptUtil;
 import ghidra.program.model.address.AddressSet;
 
 public class G65816SnesCheck extends GhidraScript {
@@ -28,6 +29,10 @@ public class G65816SnesCheck extends GhidraScript {
         String mode = getScriptArgs()[0];
         var mem = currentProgram.getMemory();
         if (mode.equals("raw")) {
+            for (String script : new String[] { "Flag65816XceCarryJoins.java", "Repair65816BankFallthrough.java",
+                    "Repair65816CalleeWidths.java" }) {
+                check(GhidraScriptUtil.findScriptByName(script) != null, "Missing installed script " + script);
+            }
             check(currentProgram.getExecutableFormat().equals("Raw Binary"), "binary loader");
             check(mem.getBlocks().length == 1 && mem.getBlock(toAddr(0x7e0000)) == null, "raw map");
         }

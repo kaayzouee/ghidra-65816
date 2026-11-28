@@ -30,6 +30,11 @@ tasks.register('compileExtensionLanguage', JavaExec) {
     doFirst { compiledLanguage.get().asFile.parentFile.mkdirs() }
 }
 
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
 buildExtension {
     dependsOn compileExtensionLanguage
     from(compiledLanguage) { into "${project.name}/data/languages" }
@@ -37,10 +42,14 @@ buildExtension {
         def path = entry.path.substring(entry.path.indexOf('/') + 1)
         if (path == 'data/languages/65816.sla') {
             if (entry.file != compiledLanguage.get().asFile) entry.exclude()
-        } else if (!(path in ['Module.manifest', 'extension.properties', 'LICENSE', 'README.md',
-                              "lib/${project.name}.jar".toString(), "lib/${project.name}-src.zip".toString()]) &&
-                   !(path ==~ /data\/languages\/658[^\/]*\.(sinc|slaspec|cspec|pspec|ldefs|opinion)/) &&
-                   !(path ==~ /scripts\/[^\/]+\.java/) && !(path ==~ /docs\/[^\/]+\.md/)) {
+        } else if (path in ['scripts/Flag65816XceCarryJoins.java', 'scripts/Repair65816BankFallthrough.java',
+                            'scripts/Repair65816CalleeWidths.java']) {
+            entry.path = "${project.name}/ghidra_scripts/${entry.name}"
+        } else if (!(path in ['Module.manifest', 'extension.properties', 'LICENSE', 'CONTRIBUTORS', 'INSTALL.md',
+                              "lib/${project.name}.jar".toString()]) &&
+                   !(path ==~ /data\/languages\/65816\.(slaspec|cspec|pspec|ldefs|opinion)/) &&
+                   !(path in ['data/languages/658xx.sinc', 'data/languages/658xx_memaccess.sinc',
+                              'data/languages/658xx_memaccess_pc.sinc', 'data/languages/658xx_memaccess_other.sinc'])) {
             entry.exclude()
         }
     }
