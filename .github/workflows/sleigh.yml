@@ -155,7 +155,7 @@ jobs:
           test "$(unzip -Z1 dist/*.zip | grep -Fxc "$sla")" -eq 1
           unzip -p dist/*.zip "$sla" > "$package_root/packed.sla"
           test "$(sha256sum < "$package_root/packed.sla")" = "$(sha256sum < build/sleigh/65816.sla)"
-          if unzip -Z1 dist/*.zip | grep -E 'private\.log|local\.sfc'; then exit 1; fi
+          if unzip -Z1 dist/*.zip | grep -E 'private\.log|local\.sfc|-src\.zip$|/docs/|/scripts/'; then exit 1; fi
           mv "$GHIDRA_EXTERNAL_MODULES" "$RUNNER_TEMP/cpu-only-module"
           unzip -q dist/*.zip -d "$GHIDRA_INSTALL_DIR/Ghidra/Extensions"
           python scripts/ci/test-snes-loader.py
