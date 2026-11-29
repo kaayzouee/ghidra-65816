@@ -18,17 +18,27 @@ language: move any manually installed 65816 module outside Ghidra before enablin
 the ZIP. Import a cartridge and select **SNES ROM**. The loader maps ROM and WRAM
 and disassembles the instruction at `RESET`. **Raw Binary** remains available.
 
-The loader accepts ROM-only LoROM (32 KiBâ€“4 MiB) and HiROM (64 KiBâ€“4 MiB)
+The loader accepts LoROM (32 KiBâ€“4 MiB) and HiROM (64 KiBâ€“4 MiB)
 with power-of-two payloads, optionally preceded by a 512-byte copier header.
-Detection requires a matching size code, ordinary slow/fast map mode, zero
+Detection requires a matching size code, ordinary slow/fast map mode, consistent
 cartridge type and RAM size, and a reset vector in an upper ROM window.
 A printable nonblank 21-byte title or complementary checksum words supply
 additional evidence. Ambiguous headers are rejected. Checksum-word consistency
 does not verify the payload checksum.
 
-LoROM maps upper 32 KiB windows. Board-dependent lower-half LoROM windows
-are left unmapped. HiROM maps full cartridge banks and upper system-bank
-windows. Both use uninitialized WRAM with low 8 KiB mirrors. MMIO, SRAM,
+LoROM maps upper 32 KiB windows. Lower-half LoROM windows outside the supported SRAM
+regions are left unmapped. HiROM maps full cartridge banks and upper system-bank
+windows. Both use uninitialized WRAM with low 8 KiB mirrors.
+
+Type $00 requires zero RAM. Types $01 (RAM) and $02 (RAM with battery)
+support power-of-two SRAM sizes of 2–32 KiB on LoROM and 2–8 KiB on HiROM.
+SRAM starts uninitialized and its writable, non-executable mirrors share one backing.
+On conventional LoROM boards the loader maps SRAM in banks $70–$7D and $F0–$FF,
+across the full bank for ROMs below 2 MiB and the lower half for larger ROMs.
+HiROM uses $6000–$7FFF in banks $20–$3F and $A0–$BF. The header cannot identify
+alternate board wiring. Save-file import and battery persistence are outside scope.
+
+MMIO,
 enhancement chips, extended maps and interleaved layouts are outside this release.
 Only reset receives an entry point from this loader.
 

@@ -58,15 +58,21 @@ public class SnesRomLoader extends AbstractProgramWrapperLoader {
             for (var window : windows) {
                 monitor.checkCancelled();
                 var start = space.getAddress(window.start());
-                String name = "%s_%06X".formatted(window.ram() ? "WRAM" : "ROM", window.start());
-                MemoryBlock block = switch (window.kind()) {
-                    case ROM -> mem.createInitializedBlock(name, start, bytes,
-                        cart.prefix() + window.source(), window.size(), false);
-                    case WRAM -> mem.createUninitializedBlock(name, start, window.size(), false);
-                    case ALIAS -> mem.createByteMappedBlock(name, start,
+                String name = "%s_%06X".formatted(window.kind(), window.start());
+                MemoryBlock block;
+                if (window.alias()) {
+                    block = mem.createByteMappedBlock(name, start,
                         space.getAddress(window.source()), window.size(), false);
-                };
-                block.setPermissions(true, window.ram(), !window.ram());
+                }
+                else if (window.kind() == SnesMemoryMap.Kind.ROM) {
+                    block = mem.createInitializedBlock(name, start, bytes,
+                        cart.prefix() + window.source(), window.size(), false);
+                }
+                else {
+                    block = mem.createUninitializedBlock(name, start, window.size(), false);
+                }
+                boolean rom = window.kind() == SnesMemoryMap.Kind.ROM;
+                block.setPermissions(true, !rom, rom);
             }
             var vector = space.getAddress(0xfffc);
             var target = space.getAddress(Short.toUnsignedInt(mem.getShort(vector)));

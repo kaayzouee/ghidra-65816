@@ -3,8 +3,8 @@ package ghidra65816.snes;
 import java.io.IOException;
 import ghidra.app.util.bin.ByteProvider;
 
-/** Geometry accepted by the ROM-only loader. All offsets here exclude the copier prefix. */
-record SnesCartridge(boolean hiRom, int prefix, int size, int reset) {
+/** Geometry accepted by the SNES loader. All offsets here exclude the copier prefix. */
+record SnesCartridge(boolean hiRom, int prefix, int size, int reset, int sramSize) {
     static SnesCartridge detect(ByteProvider file) throws IOException {
         long length = file.length();
         int prefix = (int) (length % 0x8000);
@@ -35,12 +35,17 @@ record SnesCartridge(boolean hiRom, int prefix, int size, int reset) {
             }
             boolean hiRom = header == 0xffc0;
             int mode = Byte.toUnsignedInt(bytes[21]) & ~0x10;
-            // A second credible header, including one for an unsupported board, is ambiguous.
-            if (result != null || mode != (hiRom ? 0x21 : 0x20) ||
-                    bytes[22] != 0 || bytes[24] != 0 || reset == 0xfffc || reset == 0xfffd) {
+            int type = Byte.toUnsignedInt(bytes[22]);
+            int ramCode = Byte.toUnsignedInt(bytes[24]);
+            if (type > 2 || (type == 0) != (ramCode == 0) || ramCode > (hiRom ? 3 : 5)) {
                 return null;
             }
-            result = new SnesCartridge(hiRom, prefix, (int) size, reset);
+            // A second credible header, including one for an unsupported board, is ambiguous.
+            if (result != null || mode != (hiRom ? 0x21 : 0x20) ||
+                    reset == 0xfffc || reset == 0xfffd) {
+                return null;
+            }
+            result = new SnesCartridge(hiRom, prefix, (int) size, reset, ramCode == 0 ? 0 : 1024 << ramCode);
         }
         return result;
     }

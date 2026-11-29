@@ -4,7 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import ghidra.app.util.bin.ByteArrayProvider;
 import ghidra.app.util.importer.MessageLog;
 import ghidra.app.util.opinion.Loader.ImporterSettings;
@@ -19,10 +20,15 @@ class SnesImportCleanupTest {
         PcodeEmulatorRegressionTest.initializeGhidra();
     }
 
-    @Test
-    void discardsPartialPrograms() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void discardsPartialPrograms(boolean sram) throws Exception {
         byte[] image = new byte[0x8000];
         image[0x7fd5] = 0x20;
+        if (sram) {
+            image[0x7fd6] = 2;
+            image[0x7fd8] = 3;
+        }
         image[0x7fd7] = 5;
         image[0x7fdc] = image[0x7fdd] = -1;
         // LDA at FFFB overlaps the two-byte reset vector data item.
