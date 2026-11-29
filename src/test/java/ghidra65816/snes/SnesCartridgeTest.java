@@ -30,14 +30,41 @@ class SnesCartridgeTest {
                     int start = prefix + (hi ? 0xffc0 : 0x7fc0);
                     header(image, start, hi, Integer.numberOfTrailingZeros(size) - 10);
                     var detected = detect(image);
-                    assertEquals(new SnesCartridge(hi, prefix, size, 0x8000), detected);
+                    assertEquals(new SnesCartridge(hi, prefix, size, 0x8000, 0), detected);
                     var windows = SnesMemoryMap.plan(detected);
-                    assertEquals(size, windows.stream().filter(w -> w.kind() == SnesMemoryMap.Kind.ROM)
+                    assertEquals(size, windows.stream().filter(w -> !w.alias() && w.kind() == SnesMemoryMap.Kind.ROM)
                         .mapToInt(SnesMemoryMap.Window::size).sum());
                     Arrays.fill(image, start, start + 21, (byte) 0);
                     assertNull(detect(image));
                     image[start + 28] = image[start + 29] = -1;
                     assertNotNull(detect(image));
+                }
+            }
+        }
+    }
+
+    @Test
+    void conventionalRamHeaders() throws Exception {
+        for (boolean hi : new boolean[] { false, true }) {
+            byte[] image = new byte[0x10000];
+            int start = hi ? 0xffc0 : 0x7fc0;
+            header(image, start, hi, 6);
+            int maxCode = hi ? 3 : 5;
+            for (int type : new int[] { 0, 1, 2, 3, 0x12 }) {
+                for (int code : new int[] { 0, 1, maxCode, maxCode + 1, 31, 255 }) {
+                    image[start + 22] = (byte) type;
+                    image[start + 24] = (byte) code;
+                    var cart = detect(image);
+                    if (type == 0 && code == 0) {
+                        assertEquals(0, cart.sramSize());
+                    }
+                    else if ((type == 1 || type == 2) && code >= 1 && code <= maxCode) {
+                        assertEquals(1024 << code, cart.sramSize());
+                        SnesMemoryMap.plan(cart);
+                    }
+                    else {
+                        assertNull(cart);
+                    }
                 }
             }
         }
