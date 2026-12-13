@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.TreeMap;
 
 final class SnesMemoryMap {
-    enum Kind { ROM, WRAM, ALIAS }
-    record Window(Kind kind, int start, int size, int source, boolean ram) {}
+    enum Kind { ROM, WRAM, SRAM }
+    record Window(Kind kind, int start, int size, int source, boolean alias) {}
 
     static List<Window> plan(SnesCartridge cart) throws IOException {
         var windows = new ArrayList<Window>();
@@ -15,7 +15,12 @@ final class SnesMemoryMap {
         for (int offset = 0; offset < cart.size(); offset += stride) {
             windows.add(new Window(Kind.ROM, cart.romAddress(offset), stride, offset, false));
         }
-        windows.add(new Window(Kind.WRAM, 0x7e0000, 0x20000, 0, true));
+        windows.add(new Window(Kind.WRAM, 0x7e0000, 0x20000, 0, false));
+        int sramStart = cart.hiRom() ? 0x206000 : 0x700000;
+        int sramSize = cart.sramSize();
+        if (sramSize > 0) {
+            windows.add(new Window(Kind.SRAM, sramStart, sramSize, 0, false));
+        }
         for (int bank = 0; bank < 256; bank++) {
             if (bank == 0x7e || bank == 0x7f) {
                 continue;
@@ -23,13 +28,26 @@ final class SnesMemoryMap {
             int base = bank << 16;
             boolean system = (bank & 0x40) == 0;
             if (system) {
-                windows.add(new Window(Kind.ALIAS, base, 0x2000, 0x7e0000, true));
+                windows.add(new Window(Kind.WRAM, base, 0x2000, 0x7e0000, true));
+            }
+            int bank7 = bank & 0x7f;
+            if (sramSize > 0 && (cart.hiRom() ? bank7 >= 0x20 && bank7 < 0x40 : bank7 >= 0x70)) {
+                int start = base + (cart.hiRom() ? 0x6000 : 0);
+                int length = cart.hiRom() ? 0x2000 : (cart.size() < 0x200000 ? 0x10000 : 0x8000);
+                for (int addr = start; addr < start + length; addr += sramSize) {
+                    if (addr != sramStart) {
+                        windows.add(new Window(Kind.SRAM, addr, sramSize, sramStart, true));
+                    }
+                }
+                if (length == 0x10000) {
+                    continue;
+                }
             }
             int low = cart.hiRom() && !system ? 0 : 0x8000;
             int offset = (bank * stride + (cart.hiRom() ? low : 0)) & (cart.size() - 1);
             int source = cart.romAddress(offset);
             if (base + low != source) {
-                windows.add(new Window(Kind.ALIAS, base + low, 0x10000 - low, source, false));
+                windows.add(new Window(Kind.ROM, base + low, 0x10000 - low, source, true));
             }
         }
 
@@ -41,14 +59,14 @@ final class SnesMemoryMap {
                     (previous != null && previous.getKey() + previous.getValue().size > window.start)) {
                 throw new IOException("Overlapping or out-of-bus SNES window at " + window.start);
             }
-            if (window.kind == Kind.ROM && (long) window.source + window.size > cart.size()) {
+            if (!window.alias && window.kind == Kind.ROM && (long) window.source + window.size > cart.size()) {
                 throw new IOException("ROM window exceeds payload");
             }
-            if (window.kind == Kind.ALIAS) {
+            if (window.alias) {
                 var entry = ranges.floorEntry(window.source);
-                if (entry == null || entry.getValue().kind == Kind.ALIAS ||
+                if (entry == null || entry.getValue().alias ||
                         window.source + window.size > entry.getKey() + entry.getValue().size ||
-                        window.ram != entry.getValue().ram) {
+                        window.kind != entry.getValue().kind) {
                     throw new IOException("Invalid SNES alias backing at " + window.source);
                 }
             }
