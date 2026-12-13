@@ -8,7 +8,7 @@ This repository implements the WDC W65C816S language and instruction-level P-cod
 - Explicit handling of accumulator/index widths and emulation mode where analysis has enough context.
 - Regression tests for P-code behavior, disassembly, immediate constants, and selected bank-boundary cases.
 - Clear documentation of known gaps.
-- Optional SNES cartridge import through the packaged extension for the ROM-only
+- Optional SNES cartridge import through the packaged extension for the ROM-only and conventional SRAM
   LoROM and HiROM geometries described in the [installation guide](../README.md#snes-cartridge-import).
 
 ## Not included

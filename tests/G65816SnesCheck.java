@@ -46,16 +46,49 @@ public class G65816SnesCheck extends GhidraScript {
             for (int addr : new int[] { 0x008000, 0x808000, hi ? 0xc08000 : 0x808000 }) {
                 rom(addr, code, 0xa9);
             }
-            rom(0xffffff, prefix + size - 1, 0x72);
+            int ramSize = fields.length == 4 ? 1024 << Integer.parseInt(fields[3].substring(3)) : 0;
+            boolean fullBankRam = !hi && ramSize != 0 && size < 0x200000;
+            if (!fullBankRam) {
+                rom(0xffffff, prefix + size - 1, 0x72);
+            }
             if (size > 0x10000) {
                 rom(hi ? 0x410000 : 0x028000, prefix + 0x10000, 0x5a);
             }
-            for (int addr : new int[] { 0x002000, 0x006000, 0x802100, 0xbf7fff }) {
+            for (int addr : new int[] { 0x002000, 0x006000, 0x802100, 0x9f7fff }) {
                 check(mem.getBlock(toAddr(addr)) == null, "system hole " + addr);
             }
-            if (!hi) {
+            if (!hi || ramSize == 0) {
+                check(mem.getBlock(toAddr(0xbf7fff)) == null, "HiROM SRAM absent");
+            }
+            if (!hi && ramSize == 0) {
                 check(mem.getBlock(toAddr(0x400000)) == null && mem.getBlock(toAddr(0xf00000)) == null,
                     "unverified LoROM lower windows");
+            }
+            if (ramSize > 0) {
+                int backing = hi ? 0x206000 : 0x700000;
+                var sram = mem.getBlock(toAddr(backing));
+                check(sram.getStart().equals(toAddr(backing)) && sram.getSize() == ramSize &&
+                    !sram.isInitialized() && !sram.isMapped() && sram.isRead() && sram.isWrite() &&
+                    !sram.isExecute(), "physical SRAM");
+                check(mem.getBlock(toAddr(hi ? 0x205fff : 0x6f7fff)) == null, "before SRAM window");
+                int[] ends = hi ? new int[] { 0x207fff, 0x3f7fff, 0xa07fff, 0xbf7fff } :
+                    new int[] { 0x707fff, 0x7d7fff, 0xf07fff, 0xff7fff };
+                mem.convertToInitialized(sram, (byte) 0);
+                mem.setByte(toAddr(ends[3]), (byte) 0x64);
+                for (int end : ends) {
+                    var block = mem.getBlock(toAddr(end));
+                    check(block.isRead() && block.isWrite() && !block.isExecute() &&
+                        mem.getByte(toAddr(end)) == 0x64, "SRAM alias at " + toAddr(end));
+                }
+                check(mem.getByte(toAddr(backing + ramSize - 1)) == 0x64 &&
+                    mem.getByte(toAddr(backing)) == 0, "last SRAM byte");
+                if (fullBankRam) {
+                    check(mem.getByte(toAddr(0xffffff)) == 0x64 &&
+                        !mem.getBlock(toAddr(0x708000)).isExecute(), "full-bank LoROM SRAM");
+                }
+                else if (!hi) {
+                    rom(0x708000, prefix + 0x180000, 0);
+                }
             }
             var vector = toAddr(0xfffc);
             var target = toAddr(0x8000);
