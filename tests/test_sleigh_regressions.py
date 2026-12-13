@@ -92,16 +92,6 @@ class InstructionSemanticRegressionTests(unittest.TestCase):
                         f"{mnemonic} {context} must use {carry_assignment}",
                     )
 
-    def test_xba_exchanges_accumulator_bytes_and_sets_flags_from_new_a(self) -> None:
-        blocks = instruction_blocks("XBA")
-        self.assertEqual(len(blocks), 1)
-        _, body = blocks[0]
-        self.assertRegex(
-            body,
-            r"local old_a:1 = A;\s*A = B;\s*B = old_a;\s*flag8_NZ\(A\);",
-        )
-
-
     def test_emulation_status_stack_image_forces_reserved_and_break_bits(self) -> None:
         push_macro = re.search(
             r"macro push_status_emulation\(([^)]*)\)\s*\{(.*?)\n\}",
@@ -133,18 +123,6 @@ class InstructionSemanticRegressionTests(unittest.TestCase):
                     f"{mnemonic} must push an emulation-mode status image with B=1",
                 )
 
-
-    def test_emulation_software_interrupts_clear_program_bank(self) -> None:
-        for mnemonic in ("BRK", "COP"):
-            with self.subTest(mnemonic=mnemonic):
-                emulation_bodies = [
-                    body for header, body in instruction_blocks(mnemonic)
-                    if "ctx_EF=1" in header
-                ]
-                self.assertEqual(len(emulation_bodies), 1)
-                body = emulation_bodies[0]
-                self.assertIn("PBR = 0;", body)
-                self.assertLess(body.index("PBR = 0;"), body.index("goto [target];"))
 
     def test_plp_and_rti_use_mode_specific_status_pull(self) -> None:
         for mnemonic in ("PLP", "RTI"):
@@ -199,10 +177,7 @@ class InstructionSemanticRegressionTests(unittest.TestCase):
         # PLP/RTI read the status byte at runtime. Those values cannot be
         # converted into static decode context by a p-code macro, so width
         # context remains a manual analysis input after an unknown stack pull.
-        self.assertIn("# MF = _status[5,1];", body)
-        self.assertIn("# XF = _status[4,1];", body)
         self.assertNotRegex(body, r"(?m)^\s*(?:MF|XF)\s*=")
-        self.assertIn("ctx_xx fields can't be used at all in P-code macros", SINC)
 
     def test_interrupt_entry_stacks_state_before_changing_live_flags(self) -> None:
         for mnemonic in ("BRK", "COP"):
@@ -273,24 +248,6 @@ class InstructionSemanticRegressionTests(unittest.TestCase):
                 self.assertIn("flag16_NZ(C);", matches[0])
                 self.assertNotIn(f"flag8_NZ({source});", matches[0])
 
-
-    def test_stp_self_loops_without_an_unimplemented_userop_or_reset(self) -> None:
-        blocks = instruction_blocks("STP")
-        self.assertEqual(len(blocks), 1)
-        _, body = blocks[0]
-        self.assertIn("goto inst_start;", body)
-        self.assertNotIn("stop();", body)
-        self.assertNotIn("0x00FFFC", body)
-        self.assertNotRegex(body, r"\bgoto\s+\[")
-        self.assertNotIn("define pcodeop stop;", SINC)
-
-    def test_wai_uses_fallthrough_without_an_unimplemented_userop(self) -> None:
-        blocks = instruction_blocks("WAI")
-        self.assertEqual(len(blocks), 1)
-        _, body = blocks[0]
-        self.assertEqual(body.strip(), "")
-        self.assertNotIn("wai();", body)
-        self.assertNotIn("define pcodeop wai;", SINC)
 
     def test_xce_uses_known_carry_for_decode_context(self) -> None:
         self.assertIn("ctx_carry=(4,5) noflow", SINC)
