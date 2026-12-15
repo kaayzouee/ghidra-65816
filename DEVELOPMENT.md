@@ -18,6 +18,16 @@ The script compiles a temporary copy twice and checks that the output matches. I
 
 ## Packaged SNES loader check
 
+The vector fixtures check candidate links before and after default analysis.
+They cover jumps into either byte of a vector, fall-through, overlapping
+instruction streams and RESET itself. The read-only preview tracks instruction
+starts separately from protected bytes. The budget fixtures use 255 alternating
+NOP and CLC instructions followed by a jump over the LoROM header. This avoids
+Ghidra's repeated-byte limit and leaves a pending instruction after 256 steps.
+Check three- and four-byte instructions overlapping a vector and a pending start
+at the last address. Width fixtures exercise CLC/XCE and REP/SEP followed by
+immediate LDA and LDX with opposite M and X settings.
+
 Run `gradle buildExtension` with `GHIDRA_INSTALL_DIR` pointing to the target release.
 Extract the resulting ZIP into that installation's `Ghidra/Extensions` directory
 in a clean test installation with no other 65816 module. Run

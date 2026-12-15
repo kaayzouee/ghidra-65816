@@ -18,6 +18,20 @@ language: move any manually installed 65816 module outside Ghidra before enablin
 the ZIP. Import a cartridge and select **SNES ROM**. The loader maps ROM, WRAM and optional SRAM
 and disassembles the instruction at `RESET`. **Raw Binary** remains available.
 
+The loader defines bank-zero vector words for native COP, BRK, NMI and IRQ
+and emulation COP, NMI, RESET and IRQ/BRK. Follow the clickable candidate
+addresses in the listing after checking the interrupt mode and widths.
+Only already decoded destinations receive data cross-references. Ghidra can
+otherwise disassemble a target with guessed widths, even from a data reference.
+Optional vectors never seed code, functions or register context. RAM handlers
+and targets in the cartridge header or vector table are left unresolved.
+
+The loader skips optional words overlapping existing code or data, or bytes
+reached by a read-only preview of RESET flow. After 256 steps it protects up
+to four bytes per pending instruction, stopping at the program-bank boundary.
+This can omit a nearby vector. Indirect jumps, unknown or conflicting widths
+and paths beyond the preview can still require manual review.
+
 The loader accepts LoROM (32 KiBâ€“4 MiB) and HiROM (64 KiBâ€“4 MiB)
 with power-of-two payloads, optionally preceded by a 512-byte copier header.
 Detection requires a matching size code, ordinary slow/fast map mode, consistent

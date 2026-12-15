@@ -2,15 +2,145 @@ import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.script.GhidraScript;
 import ghidra.app.script.GhidraScriptUtil;
 import ghidra.program.model.address.AddressSet;
+import ghidra.program.model.listing.CommentType;
 
 public class G65816SnesCheck extends GhidraScript {
     private void check(boolean condition, String detail) {
         if (!condition) {
             throw new AssertionError(detail);
+        }
+    }
+
+    private void vector(int offset, String name, int expected) {
+        var at = toAddr(offset);
+        var word = currentProgram.getListing().getDefinedDataAt(at);
+        check(word != null && word.getLength() == 2, "vector word at " + at);
+        check(getSymbolAt(at).getName().equals("VEC_" + name), "vector name at " + at);
+        var refs = getReferencesFrom(at);
+        var link = word.getComment(CommentType.EOL);
+        if (expected == 0x8000) {
+            check(refs.length == 1 && refs[0].getReferenceType().isData() &&
+                refs[0].getToAddress().equals(toAddr(expected)), "reset reference from " + at);
+        }
+        else {
+            check(refs.length == 0, "analysis-triggering reference from " + at);
+            check(expected == 0 ? link == null : link != null && link.contains("{@address " + toAddr(expected) + "}"),
+                "candidate link at " + at);
+        }
+    }
+
+    private void vectors(boolean valid, boolean smallest) {
+        vector(0xffe4, "COP_NATIVE", valid ? 0x8123 : 0);
+        vector(0xffe6, "BRK_NATIVE", valid ? 0x8123 : 0);
+        vector(0xffea, "NMI_NATIVE", valid ? 0x8234 : 0);
+        vector(0xffee, "IRQ_NATIVE", valid ? 0x8000 : 0);
+        vector(0xfff4, "COP_EMULATION", valid ? 0x8345 : 0);
+        vector(0xfffa, "NMI_EMULATION", valid ? 0x8234 : 0);
+        vector(0xfffc, "RESET_EMULATION", 0x8000);
+        vector(0xfffe, "IRQ_BRK_EMULATION", valid && !smallest ? 0x8345 : 0);
+        for (int unused : new int[] { 0xffe8, 0xffec, 0xfff6, 0xfff8 }) {
+            check(currentProgram.getListing().getDefinedDataAt(toAddr(unused)) == null &&
+                getReferencesFrom(toAddr(unused)).length == 0, "unused vector " + unused);
+        }
+        var ctx = currentProgram.getProgramContext();
+        for (int address : new int[] { 0x8123, 0x8234, 0x8345, 0x8500 }) {
+            var at = toAddr(address);
+            var symbols = currentProgram.getSymbolTable();
+            check(symbols.getSymbols(at).length == 0 && !symbols.isExternalEntryPoint(at),
+                "unexpected symbol or entry at " + at);
+            check(getFunctionAt(at) == null && getFunctionContaining(at) == null &&
+                getInstructionAt(at) == null && getInstructionContaining(at) == null,
+                "speculative handler at " + at);
+            check(!currentProgram.getReferenceManager().getReferencesTo(at).hasNext(),
+                "unexpected incoming reference at " + at);
+            for (String field : new String[] { "ctx_EF", "ctx_MF", "ctx_XF", "DBR", "DP", "PBR" }) {
+                check(ctx.getNonDefaultValue(ctx.getRegister(field), at) == null, "forced " + field + " at " + at);
+            }
+        }
+    }
+
+    private void nativeWidths() throws Exception {
+        var ctx = currentProgram.getProgramContext();
+        for (int flag : new int[] { 0, 1 }) {
+            var start = toAddr(flag == 0 ? 0x8123 : 0x808123);
+            var index = start.add(3);
+            ctx.setValue(ctx.getRegister("ctx_EF"), start, index, BigInteger.ZERO);
+            ctx.setValue(ctx.getRegister("ctx_MF"), start, index, BigInteger.valueOf(flag));
+            ctx.setValue(ctx.getRegister("ctx_XF"), start, index, BigInteger.valueOf(1 - flag));
+            for (var pc : List.of(start, index)) {
+                new DisassembleCommand(pc, new AddressSet(pc), false).applyTo(currentProgram, monitor);
+                var instruction = getInstructionAt(pc);
+                String mnemonic = pc.equals(start) ? "LDA" : "LDX";
+                int value = pc.equals(start) ? 0x1234 : 0x5678;
+                int widthFlag = pc.equals(start) ? flag : 1 - flag;
+                check(instruction != null && mnemonic.equalsIgnoreCase(instruction.getMnemonicString()) &&
+                    instruction.getLength() == 3 - widthFlag, "native " + mnemonic + " at " + pc);
+                var operand = instruction.getScalar(0);
+                check(operand != null && operand.getUnsignedValue() == (widthFlag == 0 ? value : value & 0xff),
+                    "native operand at " + pc);
+            }
+        }
+    }
+
+    private void resetFlow(String name, boolean analyzed) {
+        var at = toAddr(switch (name) {
+            case "second.bin" -> 0xffe5;
+            case "operand.bin", "budget.bin" -> 0xffe3;
+            case "long.bin" -> 0xffe1;
+            case "bank-end.bin" -> 0xffffff;
+            case "wide-a.bin", "wide-x.bin" -> 0xffe2;
+            default -> 0xffe4;
+        });
+        var listing = currentProgram.getListing();
+        if (name.equals("bank-end.bin")) {
+            vector(0xffe4, "COP_NATIVE", 0);
+        }
+        else {
+            check(listing.getDefinedDataContaining(toAddr(0xffe4)) == null &&
+                listing.getDefinedDataContaining(toAddr(0xffe5)) == null, "vector blocks RESET in " + name);
+        }
+        vector(0xffea, "NMI_NATIVE", 0x8234);
+        if (!analyzed) {
+            check(listing.getNumInstructions() == 1, "preview committed code in " + name);
+        }
+        // The branch enters the long LDA's operand. Analysis may choose either instruction stream.
+        if (name.equals("paths.bin")) {
+            return;
+        }
+        var instruction = getInstructionAt(at);
+        if (analyzed || name.equals("overlap.bin")) {
+            String expected = switch (name) {
+                case "operand.bin", "budget.bin", "long.bin", "wide-a.bin" -> "LDA";
+                case "wide-x.bin" -> "LDX";
+                default -> "RTS";
+            };
+            check(instruction != null && expected.equalsIgnoreCase(instruction.getMnemonicString()),
+                "RESET flow lost in " + name);
+            if (name.equals("budget.bin") || name.equals("long.bin")) {
+                check(instruction.getLength() == (name.equals("budget.bin") ? 3 : 4), "pending extent in " + name);
+            }
+            if (name.startsWith("wide-")) {
+                var pc = toAddr(0xffda);
+                for (String op : List.of("CLC", "XCE", "REP", "SEP")) {
+                    var step = getInstructionAt(pc);
+                    check(step != null && op.equalsIgnoreCase(step.getMnemonicString()), "missing " + op);
+                    pc = step.getFallThrough();
+                }
+                var narrow = getInstructionAt(pc);
+                String other = name.equals("wide-a.bin") ? "LDX" : "LDA";
+                check(narrow != null && other.equalsIgnoreCase(narrow.getMnemonicString()) &&
+                    narrow.getLength() == 2 && narrow.getScalar(0).getUnsignedValue() == 0x42 &&
+                    instruction.getLength() == 3 && instruction.getScalar(0).getUnsignedValue() == 0x6060,
+                    "RESET widths in " + name);
+            }
+        }
+        else {
+            check(instruction == null, "premature successor decode in " + name);
         }
     }
 
@@ -86,7 +216,12 @@ public class G65816SnesCheck extends GhidraScript {
         String name = currentProgram.getName();
         String mode = getScriptArgs()[0];
         var mem = currentProgram.getMemory();
-        if (mode.equals("raw")) {
+        if (mode.equals("before") || mode.equals("flow")) {
+            resetFlow(name, mode.equals("flow"));
+        }
+        else if (mode.equals("raw")) {
+            check(currentProgram.getListing().getDefinedDataAt(toAddr(0xffe4)) == null &&
+                getReferencesFrom(toAddr(0xffe4)).length == 0, "raw vector");
             for (String script : new String[] { "Flag65816XceCarryJoins.java", "Repair65816BankFallthrough.java",
                     "Repair65816CalleeWidths.java" }) {
                 check(GhidraScriptUtil.findScriptByName(script) != null, "Missing installed script " + script);
@@ -150,6 +285,7 @@ public class G65816SnesCheck extends GhidraScript {
                     rom(0x708000, prefix + 0x180000, 0);
                 }
             }
+            vectors(ramSize == 0, size == (hi ? 0x10000 : 0x8000));
             var vector = toAddr(0xfffc);
             var target = toAddr(0x8000);
             check(getDataAt(vector).getLength() == 2, "reset vector word");
@@ -174,6 +310,9 @@ public class G65816SnesCheck extends GhidraScript {
                 new DisassembleCommand(branch, new AddressSet(branch), false).applyTo(currentProgram, monitor);
                 check(getInstructionAt(branch).getFlows()[0].equals(toAddr((bank << 16) + 0x8000)),
                     "bank-local JMP at " + branch);
+            }
+            if (mode.equals("analysis") && ramSize == 0) {
+                nativeWidths();
             }
             var wram = mem.getBlock(toAddr(0x7fffff));
             check(wram.getStart().equals(toAddr(0x7e0000)) && wram.getSize() == 0x20000 &&
