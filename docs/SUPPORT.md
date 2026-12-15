@@ -10,6 +10,7 @@ This repository implements the WDC W65C816S language and instruction-level P-cod
 - Clear documentation of known gaps.
 - Optional SNES cartridge import through the packaged extension for the ROM-only and conventional SRAM
   LoROM and HiROM geometries described in the [installation guide](../README.md#snes-cartridge-import).
+  Register symbols and access permissions describe the static SNES memory map only.
 
 ## Not included
 

@@ -20,6 +20,7 @@ def fixture(folder, hi, prefix, size, ram_code=0):
     rom[header + 60:header + 62] = b"\x00\x80"
     code = 0x8000 if hi else 0
     rom[code:code + 6] = bytes.fromhex("a9 42 4c 00 80 ea")
+    rom[code + 16:code + 25] = bytes.fromhex("8f 00 21 00 af 10 42 80 60")
     rom[-1] = 0x72
     if size > 0x10000:
         rom[0x10000] = 0x5a

@@ -23,6 +23,64 @@ public class G65816SnesCheck extends GhidraScript {
         check((memory.getByte(at) & 255) == value, "ROM byte at " + at);
     }
 
+    private void register(int address, String name, boolean read, boolean write) {
+        var at = toAddr(address);
+        var block = currentProgram.getMemory().getBlock(at);
+        check(block != null && block.isVolatile() && !block.isExecute() && !block.isInitialized() &&
+            block.isRead() == read && block.isWrite() == write, "MMIO permissions at " + at);
+        check(block.isMapped() == (address > 0xffff), "MMIO bank alias at " + at);
+        check(getSymbolAt(at).getName().equals(name), "MMIO symbol at " + at);
+    }
+
+    private void mmio() {
+        register(0x2100, "INIDISP", false, true);
+        register(0x802100, "INIDISP_80", false, true);
+        register(0x2133, "SETINI", false, true);
+        register(0x2134, "MPYL", true, false);
+        register(0x3f213f, "STAT78_3F", true, false);
+        register(0x2140, "APUIO0", true, true);
+        register(0x2144, "APUIO0_2144", true, true);
+        register(0xbf217f, "APUIO3_217F_BF", true, true);
+        register(0x2180, "WMDATA", true, true);
+        register(0x2183, "WMADDH", false, true);
+        register(0x4016, "JOYSER0", true, true);
+        var symbols = currentProgram.getSymbolTable();
+        check(Arrays.stream(symbols.getSymbols(toAddr(0x4016))).anyMatch(s -> s.getName().equals("JOYOUT")), "JOYOUT");
+        check(Arrays.stream(symbols.getSymbols(toAddr(0x210d))).anyMatch(s -> s.getName().equals("M7HOFS")), "M7HOFS");
+        register(0x4017, "JOYSER1", true, false);
+        register(0x4200, "NMITIMEN", false, true);
+        register(0x420b, "MDMAEN", false, true);
+        register(0x420c, "HDMAEN", false, true);
+        register(0x420d, "MEMSEL", false, true);
+        register(0x804210, "RDNMI_80", true, false);
+        register(0x421f, "JOY4H", true, false);
+        var mem = currentProgram.getMemory();
+        for (int n = 0; n < 8; n++) {
+            int start = 0x4300 + n * 16;
+            register(start, "DMAP" + n, true, true);
+            register(start + 5, "DAS" + n + "L", true, true);
+            register(start + 10, "NTRL" + n, true, true);
+            for (int i = 11; i < 16; i++) {
+                check(mem.getBlock(toAddr(start + i)) == null, "unused DMA slot " + (start + i));
+            }
+        }
+        for (int at : new int[] { 0x2184, 0x4015, 0x4018, 0x420e, 0x420f, 0x4220, 0x42ff, 0xbf437f, 0x4380 }) {
+            check(mem.getBlock(toAddr(at)) == null, "MMIO hole " + at);
+        }
+        for (int bank = 0; bank < 256; bank++) {
+            var block = mem.getBlock(toAddr((bank << 16) + 0x2100));
+            check((block != null && block.isVolatile()) == ((bank & 0x40) == 0), "MMIO bank " + bank);
+        }
+    }
+
+    private void hardwareReference(int pc, String name) {
+        var from = toAddr(pc);
+        check(Arrays.stream(getReferencesFrom(from)).anyMatch(r -> {
+            var symbol = getSymbolAt(r.getToAddress());
+            return symbol != null && symbol.getName().equals(name);
+        }), "Missing " + name + " reference from " + getInstructionAt(from));
+    }
+
     @Override
     protected void run() throws Exception {
         String name = currentProgram.getName();
@@ -35,6 +93,7 @@ public class G65816SnesCheck extends GhidraScript {
             }
             check(currentProgram.getExecutableFormat().equals("Raw Binary"), "binary loader");
             check(mem.getBlocks().length == 1 && mem.getBlock(toAddr(0x7e0000)) == null, "raw map");
+            check(!mem.getBlock(toAddr(0x2100)).isVolatile() && getSymbolAt(toAddr(0x2100)) == null, "raw MMIO");
         }
         else {
             check(currentProgram.getExecutableFormat().equals("SNES ROM"), "auto-selected loader");
@@ -54,9 +113,10 @@ public class G65816SnesCheck extends GhidraScript {
             if (size > 0x10000) {
                 rom(hi ? 0x410000 : 0x028000, prefix + 0x10000, 0x5a);
             }
-            for (int addr : new int[] { 0x002000, 0x006000, 0x802100, 0x9f7fff }) {
+            for (int addr : new int[] { 0x002000, 0x006000, 0x8020ff, 0x9f7fff }) {
                 check(mem.getBlock(toAddr(addr)) == null, "system hole " + addr);
             }
+            mmio();
             if (!hi || ramSize == 0) {
                 check(mem.getBlock(toAddr(0xbf7fff)) == null, "HiROM SRAM absent");
             }
@@ -104,6 +164,10 @@ public class G65816SnesCheck extends GhidraScript {
             }
             if (mode.equals("analysis")) {
                 check(getInstructionAt(toAddr(0x8002)) != null, "auto-analysis missed JMP at 00:8002");
+                check(disassemble(toAddr(0x8010)), "MMIO instructions");
+                analyzeChanges(currentProgram);
+                hardwareReference(0x8010, "INIDISP");
+                hardwareReference(0x8014, "RDNMI_80");
             }
             for (int bank : new int[] { 0, 0x80 }) {
                 var branch = toAddr((bank << 16) + 0x8002);
