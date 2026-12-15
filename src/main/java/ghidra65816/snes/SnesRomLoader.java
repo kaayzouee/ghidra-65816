@@ -71,6 +71,10 @@ public class SnesRomLoader extends AbstractProgramWrapperLoader {
                 else {
                     block = mem.createUninitializedBlock(name, start, window.size(), false);
                 }
+                if (window.kind() == SnesMemoryMap.Kind.MMIO) {
+                    SnesMmio.annotate(program, block);
+                    continue;
+                }
                 boolean rom = window.kind() == SnesMemoryMap.Kind.ROM;
                 block.setPermissions(true, !rom, rom);
             }

@@ -26,8 +26,8 @@ A printable nonblank 21-byte title or complementary checksum words supply
 additional evidence. Ambiguous headers are rejected. Checksum-word consistency
 does not verify the payload checksum.
 
-LoROM maps upper 32 KiB windows. Lower-half LoROM windows outside the supported SRAM
-regions are left unmapped. HiROM maps full cartridge banks and upper system-bank
+LoROM maps upper 32 KiB windows. Lower-half cartridge windows outside the supported LoROM
+SRAM regions are left unmapped. HiROM maps full cartridge banks and upper system-bank
 windows. Both use uninitialized WRAM with low 8 KiB mirrors.
 
 Type $00 requires zero RAM. Types $01 (RAM) and $02 (RAM with battery)
@@ -38,8 +38,16 @@ across the full bank for ROMs below 2 MiB and the lower half for larger ROMs.
 HiROM uses $6000–$7FFF in banks $20–$3F and $A0–$BF. The header cannot identify
 alternate board wiring. Save-file import and battery persistence are outside scope.
 
-MMIO,
-enhancement chips, extended maps and interleaved layouts are outside this release.
+System banks $00–$3F and $80–$BF expose volatile, uninitialized PPU, APU port,
+WRAM port, controller, CPU and DMA registers. Bank zero uses names such as
+`INIDISP`. Mirrors append the bank (e.g. `INIDISP_80`). The four APU ports repeat
+through $217F with the local address added to repeated names. At $4016 read
+`JOYSER0` and write `JOYOUT`. Ghidra shows one primary label for both directions.
+
+Only offsets $0–$A of each DMA channel are mapped. Unused bytes and gaps are
+omitted. These annotations do not simulate device state, transfers or open bus.
+Absolute operands can still require a known data bank to resolve a reference.
+Enhancement chips, extended maps and interleaved layouts are outside this release.
 Only reset receives an entry point from this loader.
 
 To build, set `GHIDRA_INSTALL_DIR` to the target release and run

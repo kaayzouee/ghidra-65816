@@ -23,6 +23,8 @@ Extract the resulting ZIP into that installation's `Ghidra/Extensions` directory
 in a clean test installation with no other 65816 module. Run
 `python scripts/ci/test-snes-loader.py` to exercise automatic format selection,
 the imported memory map, reset disassembly, and an explicit Raw Binary import.
+The MMIO checks include register permissions, gaps, all eight DMA channels and
+long-address loads and stores that resolve symbols without data-bank inference.
 
 ## Runtime P-code tests
 

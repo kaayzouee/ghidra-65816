@@ -11,6 +11,9 @@
 - **Bank boundaries:** a [repair script](../scripts/Repair65816BankFallthrough.java) fixes safe fall-through edges ([PR #32](https://github.com/kaayzouee/ghidra-65816/pull/32)), but not instruction fetch across a bank boundary.
 - **Tests:** CI runs source checks, SLEIGH compilation, headless disassembly, P-code tests, and a bounded 160-case SingleStepTests subset. See [DEVELOPMENT.md](../DEVELOPMENT.md).
 
+The optional SNES loader annotates system-bank MMIO. Device side effects, DMA execution
+and open-bus values remain outside static analysis.
+
 ## Remaining priorities
 
 1. **Bank-wrapped instruction fetch:** Ghidra can read instruction bytes from the next bank instead of wrapping within the current bank. This needs a Ghidra-level solution for fetching bytes, instruction extents, and flow; a SLEIGH-only fix is insufficient. See [design findings](program-bank-boundary-design.md) and [upstream issue #10060](https://github.com/NationalSecurityAgency/ghidra/issues/10060).

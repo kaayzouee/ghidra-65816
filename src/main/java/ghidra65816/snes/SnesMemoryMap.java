@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.TreeMap;
 
 final class SnesMemoryMap {
-    enum Kind { ROM, WRAM, SRAM }
+    enum Kind { ROM, WRAM, SRAM, MMIO }
     record Window(Kind kind, int start, int size, int source, boolean alias) {}
 
     static List<Window> plan(SnesCartridge cart) throws IOException {
@@ -28,6 +28,7 @@ final class SnesMemoryMap {
             int base = bank << 16;
             boolean system = (bank & 0x40) == 0;
             if (system) {
+                SnesMmio.plan(windows, base);
                 windows.add(new Window(Kind.WRAM, base, 0x2000, 0x7e0000, true));
             }
             int bank7 = bank & 0x7f;
