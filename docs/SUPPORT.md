@@ -15,7 +15,7 @@ This repository implements the WDC W65C816S language and instruction-level P-cod
 ## Not included
 
 - **65802:** no variant support in this repository.
-- **Generic automatic vector analyzer:** SNES reset discovery belongs to the optional loader.
+- **Generic automatic vector analyzer:** SNES vector discovery belongs to the optional loader.
 - **Cycle-accurate timing, bus behavior, or interrupt wake-up:** these are not modeled by the P-code.
 - **Perfect automatic context recovery:** unknown stack status, computed Carry at `XCE`, and conflicting paths can require manual context.
 

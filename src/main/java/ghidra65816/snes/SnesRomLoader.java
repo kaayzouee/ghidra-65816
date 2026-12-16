@@ -11,17 +11,24 @@ import ghidra.app.util.bin.ByteProvider;
 import ghidra.app.util.opinion.AbstractProgramWrapperLoader;
 import ghidra.app.util.opinion.LoadSpec;
 import ghidra.program.database.mem.FileBytes;
+import ghidra.program.disassemble.Disassembler;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.data.WordDataType;
 import ghidra.program.model.lang.LanguageCompilerSpecPair;
+import ghidra.program.model.listing.CommentType;
+import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.SourceType;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.exception.UsrException;
+import ghidra.util.task.TaskMonitor;
 
 public class SnesRomLoader extends AbstractProgramWrapperLoader {
+    private static final int RESET_PREVIEW_LIMIT = 256;
+    private static final int MAX_INSTRUCTION_LENGTH = 4;
+
     @Override
     public String getName() {
         return "SNES ROM";
@@ -39,6 +46,73 @@ public class SnesRomLoader extends AbstractProgramWrapperLoader {
     @Override
     protected void loadProgramInto(Program program, ImporterSettings settings) throws IOException {
         throw new IOException("SNES ROM import requires a new program");
+    }
+
+    private static void addSuccessors(AddressSet pending, Instruction instruction) {
+        if (instruction.getFallThrough() != null) {
+            pending.add(instruction.getFallThrough());
+        }
+        for (var destination : instruction.getFlows()) {
+            pending.add(destination);
+        }
+    }
+
+    private static AddressSet resetFlow(Program program, AddressSet successors, TaskMonitor monitor)
+            throws CancelledException {
+        var disassembler = Disassembler.getDisassembler(program, monitor, null);
+        var executable = program.getMemory().getExecuteSet();
+        var pending = new AddressSet(successors);
+        var visited = new AddressSet();
+        var covered = new AddressSet();
+        // Each worklist iteration counts, even when the address is skipped or decoding fails.
+        for (int i = 0; i < RESET_PREVIEW_LIMIT && !pending.isEmpty(); i++) {
+            monitor.checkCancelled();
+            var start = pending.getMinAddress();
+            pending.delete(start, start);
+            if (visited.contains(start) || !executable.contains(start)) {
+                continue;
+            }
+            visited.add(start);
+            covered.add(start);
+            for (var instruction : disassembler.pseudoDisassembleBlock(start, null, 1)) {
+                covered.add(start, instruction.getMaxAddress());
+                addSuccessors(pending, instruction);
+            }
+        }
+        // Protect pending operands without crossing the program bank.
+        for (var start : pending.subtract(visited).intersect(executable).getAddresses(true)) {
+            monitor.checkCancelled();
+            long remaining = 0xffff - (start.getOffset() & 0xffff);
+            covered.add(start, start.add(Math.min(MAX_INSTRUCTION_LENGTH - 1, remaining)));
+        }
+        return covered;
+    }
+
+    private static void interruptVector(Program program, AddressSet resetFlow, int offset, String name)
+            throws UsrException {
+        var space = program.getAddressFactory().getDefaultAddressSpace();
+        var vector = space.getAddress(offset);
+        var listing = program.getListing();
+        if (resetFlow.intersects(vector, vector.next()) || !listing.isUndefined(vector, vector.next())) {
+            return;
+        }
+        listing.createData(vector, WordDataType.dataType);
+        program.getSymbolTable().createLabel(vector, name, SourceType.IMPORTED);
+
+        var memory = program.getMemory();
+        int address = Short.toUnsignedInt(memory.getShort(vector));
+        var target = space.getAddress(address);
+        if (address >= 0xffc0 || !memory.getExecuteSet().contains(target) ||
+                !memory.getLoadedAndInitializedAddressSet().contains(target)) {
+            return;
+        }
+        if (listing.getInstructionAt(target) != null) {
+            program.getReferenceManager().addMemoryReference(vector, target, RefType.DATA, SourceType.IMPORTED, 0);
+        }
+        else if (listing.isUndefined(target, target)) {
+            // Even a DATA xref can trigger speculative disassembly. Keep the link on the vector.
+            listing.setComment(vector, CommentType.EOL, "Candidate {@address " + target + "}");
+        }
     }
 
     @Override
@@ -99,16 +173,20 @@ public class SnesRomLoader extends AbstractProgramWrapperLoader {
             // Entry-point analysis stops at already decoded instructions. Seed their known successors.
             var reset = program.getListing().getInstructionAt(target);
             var successors = new AddressSet();
-            if (reset.getFallThrough() != null) {
-                successors.add(reset.getFallThrough());
-            }
-            for (var destination : reset.getFlows()) {
-                successors.add(destination);
-            }
+            addSuccessors(successors, reset);
             successors = successors.intersect(mem.getExecuteSet());
             if (!successors.isEmpty()) {
                 program.createAddressSetPropertyMap("CodeMap").add(successors);
             }
+            program.getSymbolTable().createLabel(vector, "VEC_RESET_EMULATION", SourceType.IMPORTED);
+            var protectedBytes = resetFlow(program, successors, monitor);
+            interruptVector(program, protectedBytes, 0xffe4, "VEC_COP_NATIVE");
+            interruptVector(program, protectedBytes, 0xffe6, "VEC_BRK_NATIVE");
+            interruptVector(program, protectedBytes, 0xffea, "VEC_NMI_NATIVE");
+            interruptVector(program, protectedBytes, 0xffee, "VEC_IRQ_NATIVE");
+            interruptVector(program, protectedBytes, 0xfff4, "VEC_COP_EMULATION");
+            interruptVector(program, protectedBytes, 0xfffa, "VEC_NMI_EMULATION");
+            interruptVector(program, protectedBytes, 0xfffe, "VEC_IRQ_BRK_EMULATION");
             monitor.checkCancelled();
         }
         catch (CancelledException e) {
