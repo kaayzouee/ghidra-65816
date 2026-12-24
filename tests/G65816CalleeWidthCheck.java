@@ -4,6 +4,7 @@ import java.math.BigInteger;
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.symbol.SourceType;
@@ -39,6 +40,22 @@ public class G65816CalleeWidthCheck extends GhidraScript {
         }
 
         analyzeAll(currentProgram);
+        for (long entry : new long[] {0x8682, 0x86c0, 0x8700}) {
+            DisassembleCommand command = new DisassembleCommand(toAddr(entry), null, true);
+            command.setInitialContext(native16);
+            if (!command.applyTo(currentProgram, monitor)) {
+                throw new AssertionError("Disassembly failed at " + toAddr(entry));
+            }
+        }
+        Address branchStart = toAddr(0x8680);
+        DisassembleCommand branch = new DisassembleCommand(branchStart,
+            new AddressSet(branchStart, branchStart.add(1)), true);
+        branch.setInitialContext(native16);
+        if (!branch.applyTo(currentProgram, monitor)
+                || !currentProgram.getReferenceManager().hasReferencesTo(toAddr(0x8683))
+                || require(0x8682, "LDA").getLength() != 3) {
+            throw new AssertionError("Missing overlapping caller branch");
+        }
         currentProgram.getSymbolTable().createLabel(
             toAddr(0x8305), "PRESERVED_USER_CODE", SourceType.USER_DEFINED);
         currentProgram.getReferenceManager().addMemoryReference(
@@ -106,9 +123,13 @@ public class G65816CalleeWidthCheck extends GhidraScript {
         require(0x8650, "SEP");
         require(0x8652, "RTS");
         require(0x8648, "JSR");
+        if (require(0x8688, "LDA").getLength() != 3
+                || require(0x868b, "LDX").getLength() != 3) {
+            throw new AssertionError("Overlapping caller continuation was repaired");
+        }
 
         try (PrintStream out = new PrintStream(getScriptArgs()[0])) {
-            for (long entry : new long[] { 0x8200, 0x8240, 0x8280, 0x82c0, 0x8300, 0x8340, 0x8380, 0x83c0, 0x8400, 0x8440, 0x8480, 0x84c0, 0x8500, 0x8540, 0x8580, 0x85c0, 0x8600, 0x8640 }) {
+            for (long entry : new long[] { 0x8200, 0x8240, 0x8280, 0x82c0, 0x8300, 0x8340, 0x8380, 0x83c0, 0x8400, 0x8440, 0x8480, 0x84c0, 0x8500, 0x8540, 0x8580, 0x85c0, 0x8600, 0x8640, 0x86c0, 0x8700 }) {
                 long postCall = entry + (entry == 0x8340 ? 6 : 5);
                 Instruction lda = require(postCall, "LDA");
                 Instruction ldx = currentProgram.getListing().getInstructionAt(toAddr(postCall + 2));

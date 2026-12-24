@@ -51,6 +51,13 @@ def main() -> None:
         0x8610: "e2 30 60",
         0x8640: "c2 30 20 50 86 a9 12 a2 20 60 ea ea",
         0x8650: "e2 30 60",
+        0x8680: "d0 01 a9 e2 20 20 a0 86 a9 34 12 a2 78 db",
+        0x86a0: "e2 10 60",
+        0x86c0: "c2 30 20 d0 86 a9 12 a2 34 db",
+        0x86d0: "d0 03 e2 30 60 e2 30 60",
+        0x8700: "c2 30 20 20 87 a9 34 12 a2 78 db",
+        0x8720: "08 e2 20 28 20 40 87 d0 01 60 60",
+        0x8740: "e2 10 60",
     }
     for address, contents in cases.items():
         data = bytes.fromhex(contents)
@@ -106,12 +113,14 @@ def main() -> None:
             0x85c0: (3, 3),
             0x8600: (3, 0),
             0x8640: (3, 0),
+            0x86c0: (2, 2),
+            0x8700: (3, 2),
         }
         if found != expected:
             raise AssertionError(f"Callee widths: expected {expected}, got {found}")
-        if repair_report.read_text(encoding="utf-8").strip() != "REPAIRED|10":
-            raise AssertionError("Expected exactly ten isolated leaf-call repairs")
-        print("Callee widths: ten isolated repairs; user references and "
+        if repair_report.read_text(encoding="utf-8").strip() != "REPAIRED|12":
+            raise AssertionError("Expected exactly twelve isolated call repairs")
+        print("Callee widths: twelve isolated repairs; user references and "
               "overlapping instructions preserved")
 
 
