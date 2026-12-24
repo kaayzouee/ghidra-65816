@@ -5,6 +5,7 @@
 | W65C816S | Decoding, registers, flags, stack and control flow |
 | P-code | Instruction-level semantics and regression tests |
 | SNES | Optional [LoROM and HiROM loader](snes-roms.md) |
+| Program-bank wrap | [Patched Ghidra and matching extension](../INSTALL.md#patched-ghidra) only |
 | CPU context | Partial M/X/E recovery |
 | Timing | Cycle timing and bus behavior excluded |
 | 65802 | Unsupported |

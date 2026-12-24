@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Characterize and watch for a fix to 65816 program-bank instruction wrapping."""
+"""Characterize stock program-bank fetch or require correct wrapped fetch."""
 
 import os
 from pathlib import Path
@@ -29,7 +29,6 @@ def main() -> None:
         script_dir = work / "scripts"
         script_dir.mkdir()
         shutil.copy2(ROOT / "tests" / "G65816BankBoundaryCheck.java", script_dir)
-        shutil.copy2(ROOT / "scripts" / "Repair65816BankFallthrough.java", script_dir)
         repair_report = work / "fallthrough-repair.txt"
         repeat_report = work / "fallthrough-repeat.txt"
 
@@ -51,14 +50,19 @@ def main() -> None:
             "-postScript",
             "G65816BankBoundaryCheck.java",
             str(output),
-            "-postScript",
-            "Repair65816BankFallthrough.java",
-            str(repair_report),
-            "-postScript",
-            "Repair65816BankFallthrough.java",
-            str(repeat_report),
-            "-deleteProject",
+            "strict" if REQUIRE_HARDWARE else "stock",
         ]
+        if not REQUIRE_HARDWARE:
+            shutil.copy2(ROOT / "scripts" / "Repair65816BankFallthrough.java", script_dir)
+            command.extend([
+                "-postScript",
+                "Repair65816BankFallthrough.java",
+                str(repair_report),
+                "-postScript",
+                "Repair65816BankFallthrough.java",
+                str(repeat_report),
+            ])
+        command.append("-deleteProject")
         completed = subprocess.run(
             command,
             stdout=subprocess.PIPE,
@@ -78,12 +82,15 @@ def main() -> None:
         actual = {}
         coexistence_diagnostics = {}
         parser_probes = {}
+        function_body_passed = False
         for line in output.read_text(encoding="utf-8").splitlines():
             fields = dict(field.split("=", 1) for field in line.split("|"))
             case = fields.pop("case")
             if case == "parserprobe":
                 label = fields.pop("label")
                 parser_probes[label] = fields
+            elif case == "functionbody":
+                function_body_passed = fields["passed"] == "1"
             elif case == "coexist":
                 actual[case] = {"coexists": fields["coexists"] == "1"}
                 coexistence_diagnostics = fields
@@ -96,6 +103,18 @@ def main() -> None:
                     "wrapped": int(fields["wrapped"], 16),
                     "fallthrough": int(fields["fallthrough"], 16),
                 }
+
+        status, message = classify_observation(actual, require_hardware=REQUIRE_HARDWARE)
+        print(f"{status}: {message}")
+        last = actual["lastByte3"]
+        print(f"$0A:FFFF fetched {last['bytes']}, successor 0x{last['fallthrough']:06X}")
+        if coexistence_diagnostics:
+            print(f"Bank-start coexistence details: {coexistence_diagnostics}")
+        if REQUIRE_HARDWARE:
+            if not function_body_passed:
+                raise AssertionError("Wrapped function flow regression failed:\n" + completed.stdout)
+            print("PASS: forward and backward flow include all four function bytes.")
+            return
 
         expected_parser_probes = {
             "absolute3": {
@@ -203,7 +222,7 @@ def main() -> None:
                 raise AssertionError(
                     f"Missing safe fall-through repair at {entry:06x}: {observation}"
                 )
-        for entry in (0x00FFFE, 0x02FFFF):
+        for entry in (0x00FFFE, 0x02FFFF, 0x0AFFFF):
             if entry not in repaired["unsafe"] or entry in repaired["repair"]:
                 raise AssertionError(
                     f"Straddling instruction was not excluded: {entry:06x}"
@@ -222,13 +241,6 @@ def main() -> None:
             "ending exactly at $xx:FFFF; straddling bytes remain unsupported; "
             "custom override preserved; second pass made no additional changes."
         )
-
-        status, message = classify_observation(
-            actual, require_hardware=REQUIRE_HARDWARE
-        )
-        print(f"{status}: {message}")
-        if coexistence_diagnostics:
-            print(f"Bank-start coexistence details: {coexistence_diagnostics}")
 
 
 if __name__ == "__main__":

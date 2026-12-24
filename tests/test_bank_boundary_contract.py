@@ -33,6 +33,14 @@ class BankBoundaryContractTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "GHIDRA_BANK_WRAP_REQUIRED=1"):
             classify_observation(KNOWN_CURRENT_LIMITATION, require_hardware=True)
 
+    def test_last_byte_requires_both_wrapped_operands_and_successor(self) -> None:
+        for field, wrong in (("bytes", "ad34ea"), ("fallthrough", 0x0B0002)):
+            with self.subTest(field=field):
+                actual = {name: dict(case) for name, case in EXPECTED_HARDWARE.items()}
+                actual["lastByte3"][field] = wrong
+                with self.assertRaises(AssertionError):
+                    classify_observation(actual, require_hardware=True)
+
     def test_unexpected_behavior_always_fails(self) -> None:
         mutated = {name: dict(case) for name, case in KNOWN_CURRENT_LIMITATION.items()}
         mutated["absolute3"]["bytes"] = "ad34ff"

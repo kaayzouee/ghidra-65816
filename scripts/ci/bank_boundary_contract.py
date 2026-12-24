@@ -1,6 +1,14 @@
 """Expected outputs and classification for the 65816 bank-boundary regression."""
 
 EXPECTED_HARDWARE = {
+    "lastByte3": {
+        "entry": 0x0AFFFF,
+        "mnemonic": "LDA",
+        "length": 3,
+        "bytes": "ad3456",
+        "wrapped": 0x34,
+        "fallthrough": 0x0A0002,
+    },
     "absolute3": {
         "entry": 0x00FFFE,
         "mnemonic": "LDA",
@@ -29,6 +37,14 @@ EXPECTED_HARDWARE = {
 }
 
 KNOWN_CURRENT_LIMITATION = {
+    "lastByte3": {
+        "entry": 0x0AFFFF,
+        "mnemonic": "LDA",
+        "length": 3,
+        "bytes": "adeaea",
+        "wrapped": 0x34,
+        "fallthrough": 0x0B0002,
+    },
     "absolute3": {
         "entry": 0x00FFFE,
         "mnemonic": "LDA",
@@ -75,7 +91,7 @@ def classify_observation(actual: dict, require_hardware: bool = False) -> tuple[
 
     if actual == KNOWN_CURRENT_LIMITATION:
         details = []
-        for name in ("absolute3", "immediate2", "single1"):
+        for name in ("lastByte3", "absolute3", "immediate2", "single1"):
             observed = actual[name]
             expected = EXPECTED_HARDWARE[name]
             details.append(

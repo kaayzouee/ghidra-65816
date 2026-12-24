@@ -1,9 +1,13 @@
 # Installation
 
-1. Download the ZIP matching your Ghidra version, or [build it](README.md#build-from-source).
+1. Download the ZIP matching your Ghidra version, or [build it](DEVELOPMENT.md#build-and-test).
 2. Move any manually installed 65816 module outside Ghidra.
 3. Select **File → Install Extensions**, click **+**, and select the ZIP.
 4. Enable the extension and restart Ghidra.
+
+## Patched Ghidra
+
+The extension ZIP alone cannot enable bank-local fetch. Follow the [patched build, installation and migration steps](DEVELOPMENT.md#patched-ghidra).
 
 ## Verify
 

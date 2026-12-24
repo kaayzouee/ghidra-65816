@@ -2,9 +2,13 @@ import java.io.PrintStream;
 import java.math.BigInteger;
 
 import ghidra.app.cmd.disassemble.DisassembleCommand;
+import ghidra.app.cmd.function.CreateFunctionCmd;
 import ghidra.app.plugin.processors.sleigh.SleighParserContext;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSet;
+import ghidra.program.model.address.AddressSetView;
+import ghidra.program.model.block.FollowFlow;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.model.lang.ProcessorContext;
@@ -20,9 +24,9 @@ import ghidra.program.model.mem.MemoryBlock;
 /**
  * Characterize 65816 instruction-byte fetch and fall-through at program-bank boundaries.
  *
- * Three instructions contrast bytes in the next linear bank with distinct bytes at the
+ * Boundary instructions contrast bytes in the next linear bank with distinct bytes at the
  * architecturally wrapped start of their current bank:
- * - LDA absolute at $00:FFFE (three bytes)
+ * - LDA absolute at $0A:FFFF and $00:FFFE (three bytes)
  * - LDA immediate at $02:FFFF (two bytes)
  * - NOP at $04:FFFF (one byte)
  */
@@ -81,7 +85,7 @@ public class G65816BankBoundaryCheck extends GhidraScript {
         String status = "not-run";
         try {
             applied = command.applyTo(currentProgram, monitor);
-            status = command.getStatusMsg();
+            status = String.valueOf(command.getStatusMsg());
         }
         catch (Exception exception) {
             status = exception.getClass().getSimpleName();
@@ -354,11 +358,34 @@ public class G65816BankBoundaryCheck extends GhidraScript {
             .setFallThrough(toAddr(0x0c0033));
     }
 
+    private void checkWrappedFlow(PrintStream out, RegisterValue context) throws Exception {
+        Address entry = toAddr(0x0affff);
+        Address exit = toAddr(0x0a0002);
+        DisassembleCommand command = new DisassembleCommand(exit, null, false);
+        command.setInitialContext(context);
+        if (!command.applyTo(currentProgram, monitor) ||
+                currentProgram.getListing().getInstructionAt(exit) == null) {
+            throw new AssertionError("Failed to disassemble wrapped function's RTS");
+        }
+
+        AddressSet expected = new AddressSet(entry, entry);
+        expected.addRange(toAddr(0x0a0000), exit);
+        AddressSetView body = CreateFunctionCmd.getFunctionBody(currentProgram, entry, monitor);
+        AddressSetView backward =
+            new FollowFlow(currentProgram, exit, null, true, false, true)
+                .getFlowToAddressSet(monitor);
+        if (!expected.hasSameAddresses(body) || !expected.hasSameAddresses(backward)) {
+            throw new AssertionError("Wrapped flow expected " + expected +
+                "; forward=" + body + "; backward=" + backward);
+        }
+        out.println("case=functionbody|passed=1");
+    }
+
     @Override
     protected void run() throws Exception {
         String[] args = getScriptArgs();
-        if (args.length != 1) {
-            throw new IllegalArgumentException("Expected output path");
+        if (args.length != 2) {
+            throw new IllegalArgumentException("Expected output path and test mode");
         }
 
         Memory memory = currentProgram.getMemory();
@@ -380,6 +407,11 @@ public class G65816BankBoundaryCheck extends GhidraScript {
         createExecutableBlock(memory, "bank04-low", 0x040000, 2, (byte) 0);
         setBytes(memory, 0x040000, new byte[] {0x18, (byte) 0xea});
 
+        createExecutableBlock(memory, "bank0a-linear", 0x0affff, 3, (byte) 0xea);
+        memory.setByte(toAddr(0x0affff), (byte) 0xad);
+        createExecutableBlock(memory, "bank0a-low", 0x0a0000, 3, (byte) 0xea);
+        setBytes(memory, 0x0a0000, new byte[] {0x34, 0x56, 0x60});
+
         Register contextRegister = currentProgram.getLanguage().getContextBaseRegister();
         RegisterValue context = new RegisterValue(contextRegister);
         context = context.assign(
@@ -393,7 +425,12 @@ public class G65816BankBoundaryCheck extends GhidraScript {
             disassembleAndPrint(out, memory, 0x00fffe, 0x000000, "absolute3", context);
             disassembleAndPrint(out, memory, 0x02ffff, 0x020000, "immediate2", context);
             disassembleAndPrint(out, memory, 0x04ffff, 0x040000, "single1", context);
+            disassembleAndPrint(out, memory, 0x0affff, 0x0a0000, "lastByte3", context);
             checkBankStartCoexistence(out, context);
+            if ("strict".equals(args[1])) {
+                checkWrappedFlow(out, context);
+                return;
+            }
             prepareSafeFallthroughCases(memory, context);
             probeWrappedParser(
                 out, memory, context, "absolute3", 0x00fffe, 3, -1, 2, 0x56,
