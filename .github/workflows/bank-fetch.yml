@@ -1,0 +1,46 @@
+name: Patched Ghidra bank fetch
+
+on:
+  pull_request:
+    paths:
+      - "patches/ghidra/**"
+      - "data/**"
+      - "src/main/**"
+      - "build.gradle"
+      - "extension.properties"
+      - "Module.manifest"
+      - "INSTALL.md"
+      - "LICENSE"
+      - "CONTRIBUTORS"
+      - "scripts/*.java"
+      - "scripts/build-bank-fetch.py"
+      - "scripts/ci/test-bank-boundary.py"
+      - "scripts/ci/bank_boundary_contract.py"
+      - "scripts/ci/ghidra_paths.py"
+      - "tests/G65816BankBoundaryCheck.java"
+      - ".github/workflows/bank-fetch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bank-fetch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build pinned Ghidra and run strict headless regression
+        run: python3 scripts/build-bank-fetch.py --output "$RUNNER_TEMP/bank-build"

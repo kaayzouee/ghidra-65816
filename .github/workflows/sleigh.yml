@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       require_bank_wrap:
-        description: "Require hardware-correct bank-wrapped instruction fetch (fails until P0 is fixed)"
+        description: "Require hardware-correct bank-wrapped instruction fetch (expected to fail on stock Ghidra)"
         type: boolean
         required: false
         default: false
@@ -113,7 +113,7 @@ jobs:
       - name: Characterize M/X widths after subroutine returns
         run: python scripts/ci/test-callee-width.py
 
-      - name: Characterize instruction fetch at program-bank boundary
+      - name: Characterize the known stock Ghidra program-bank fetch limitation
         env:
           GHIDRA_BANK_WRAP_REQUIRED: ${{ github.event_name == 'workflow_dispatch' && inputs.require_bank_wrap && '1' || '0' }}
         run: python scripts/ci/test-bank-boundary.py

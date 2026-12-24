@@ -1,0 +1,24 @@
+diff --git a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/FollowFlow.java b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/FollowFlow.java
+index 794aac4e824a..1bb53445f8db 100644
+--- a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/FollowFlow.java
++++ b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/FollowFlow.java
+@@ -384,4 +384,8 @@
+ 				delaySlotSet.add(instr.getMinAddress(),instr.getMaxAddress());
+ 			}
+ 			flowAddressSet.addRange(currentInstr.getMinAddress(), end);
++			AddressRange wrapped = currentInstr.getWrappedRange();
++			if (wrapped != null) {
++				flowAddressSet.add(wrapped);
++			}
+ 			followInstruction(instructionStack, flowAddressSet, currentInstr);
+@@ -481,6 +485,10 @@
+ 				break;
+ 			end = instr.getMaxAddress();
+ 		}
+ 		flowAddressSet.addRange(currentInstr.getMinAddress(), end);
++		AddressRange wrapped = currentInstr.getWrappedRange();
++		if (wrapped != null) {
++			flowAddressSet.add(wrapped);
++		}
+ 
+ 		return currentInstr;

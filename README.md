@@ -33,14 +33,7 @@ Remove any manually installed 65816 module before installing the ZIP. See [Insta
 
 ## Build from Source
 
-Set `GHIDRA_INSTALL_DIR` to your Ghidra installation.
-
-```bash
-export GHIDRA_INSTALL_DIR=/path/to/ghidra
-gradle buildExtension
-```
-
-The ZIP is written to `dist/`. See [Development](DEVELOPMENT.md) for toolchain versions.
+[Build the stock extension](DEVELOPMENT.md#build-and-test). For bank-local instruction fetch, [build patched Ghidra and its matching extension](DEVELOPMENT.md#patched-ghidra).
 
 ## Coverage
 
@@ -49,20 +42,15 @@ The ZIP is written to `dist/`. See [Development](DEVELOPMENT.md) for toolchain v
 | Decoding and P-code | Regression-tested |
 | SNES LoROM and HiROM | Supported with [limits](docs/snes-roms.md) |
 | CPU width inference | Partial |
-| Program-bank instruction fetch | Incomplete |
+| Program-bank instruction fetch | Linear on stock Ghidra. Bank-local on patched Ghidra. |
 | Cycle timing and peripherals | Outside scope |
 
 See [Supported scope](docs/SUPPORT.md) and [Limitations](docs/limitations-roadmap.md).
 
 ## Development
 
-```bash
-python3 -m unittest discover --start-directory tests --verbose
-bash scripts/ci/compile-sleigh.sh "$GHIDRA_INSTALL_DIR"
-```
-
-See [Development](DEVELOPMENT.md) for runtime tests and [Contributing](CONTRIBUTING.md) for PR requirements.
+See [Development](DEVELOPMENT.md) for toolchains and tests, and [Contributing](CONTRIBUTING.md) for PR requirements.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) for the extension. The [Ghidra patch](patches/ghidra/README.md) carries separate notices.
