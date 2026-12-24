@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- Describe the problem and what changed in 1–3 sentences. -->
+<!-- Summarize the problem and the change in 1–3 sentences. -->
 Related issue or PR: N/A
 
 ## Change type
@@ -15,13 +15,13 @@ Related issue or PR: N/A
 
 ## Scope and approach
 
-<!-- Describe key implementation choices and what this PR deliberately does not address. -->
+<!-- Describe the approach and the boundaries of this change. -->
 **Changed behavior:** N/A
 **Out of scope:** N/A
 
 ## Evidence
 
-<!-- Bugs: failing-before/passing-after case. CPU changes: datasheet and independent evidence. Otherwise N/A with reason. -->
+<!-- For bugs, include before/after evidence. For CPU changes, cite the datasheet and independent evidence. Explain N/A. -->
 **Reproduction / before:** N/A
 **Expected / after:** N/A
 **References / fixtures:** N/A

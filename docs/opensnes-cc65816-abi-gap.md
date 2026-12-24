@@ -1,56 +1,18 @@
-# OpenSNES cc65816 ABI: model gap and candidate design
+# OpenSNES ABI gap
 
-**Updated:** 2026-11-23 · Research for P3 in [the scope work roadmap](pr28-scope-work-roadmap.md).
+The example `__near` and `__far` conventions use register arguments. [OpenSNES cc65816](https://github.com/k0b3n4irb/opensnes/blob/main/compiler/ABI.md) uses a different stack layout.
 
-## Public ABI facts
+| Property | OpenSNES |
+| --- | --- |
+| Arguments | Left-to-right pushes; 2- or 4-byte slots |
+| Return address | 3 bytes for JSL/RTL |
+| Results | A for up to 16 bits, A and `tcc__retval_hi` for 32 bits |
+| Cleanup | Caller removes arguments |
 
-OpenSNES publishes the [cc65816 ABI reference](https://github.com/k0b3n4irb/opensnes/blob/main/compiler/ABI.md), and the checked-in assembly snapshot records its provenance in [the fixture](../tests/fixtures/abi/opensnes-cc65816-reference.asm). Its examples are documented as actual compiler output.
+## Blockers
 
-Relevant properties:
+Ghidra's proposed [stackltr support](https://github.com/NationalSecurityAgency/ghidra/pull/9921) is unavailable in the pinned versions. Split 32-bit returns also need separate modelling.
 
-- Arguments are pushed **left-to-right**. Therefore, the rightmost/last argument is closest to the incoming stack pointer; the first declared argument is at the highest stack offset.
-- JSL/RTL gives a three-byte return address. The first stack argument begins at SP + framesize + 4.
-- u8 and u16 use two-byte argument slots. u32, s32, and pointers use four-byte slots.
-- Returns through 16 bits use the 16-bit accumulator. For 32-bit values and pointers, the low 16 bits use the accumulator and the high 16 bits use the compiler's direct-page global tcc__retval_hi.
-- The caller removes argument bytes after the call. The ABI also has no callee-saved general registers and assumes the compiler's documented DP/DBR environment.
+Keep the default conventions unchanged. Once supported, validate a separate compiler model against [the reference fixture](../tests/fixtures/abi/opensnes-cc65816-reference.asm), including mixed argument sizes and caller cleanup.
 
-The current optional __near and __far prototypes in 65816.cspec intentionally use a register-only C/X/Y input model. They must not be selected for a function compiled with the OpenSNES stack ABI.
-
-## Why an active compiler prototype is deferred
-
-Ghidra's [standard prototype strategy](https://lemuellew.github.io/Ghidra-Compiler-Specification-Document/cspec_parampass.html) allocates parameters by walking its ordered pentry resource list. A plain stack pentry at offset 4 assigns the first formal parameter the lowest stack slot; that is opposite the OpenSNES source-order layout. The reversejustify behavior for stack pointers is about padding/justification, not reversing all formal parameters.
-
-There is an upstream Ghidra proposal, [PR #9921](https://github.com/NationalSecurityAgency/ghidra/pull/9921), for an input stackltr="true" attribute that mirrors assigned stack parameter locations and reverses recovered stack trials. As of this update, that PR is open, not merged. The supported Ghidra versions (12.1–12.2) do not include this attribute; enabling it now could produce incorrect decompilation.
-
-There is a second limitation: the compiler's 32-bit result is split between the accumulator and tcc__retval_hi, rather than a normal contiguous return varnode. Even with left-to-right stack argument allocation available, a full compiler ABI model needs an independent decision for 32-bit and pointer returns.
-
-## Candidate model after upstream support is available
-
-This fragment is a design sketch for functions whose return values fit in the 16-bit accumulator. It is **not enabled in 65816.ldefs or 65816.cspec** and must not be used with the current pinned Ghidra release.
-
-~~~xml
-<prototype name="__opensnes_cc65816_16ret"
-           extrapop="3" stackshift="3" strategy="standard">
-  <input stackltr="true">
-    <pentry minsize="1" maxsize="500" align="2">
-      <addr space="stack" offset="4"/>
-    </pentry>
-  </input>
-  <output>
-    <pentry minsize="1" maxsize="2">
-      <register name="C"/>
-    </pentry>
-  </output>
-  <returnaddress>
-    <varnode space="stack" offset="1" size="3"/>
-  </returnaddress>
-</prototype>
-~~~
-
-Before enabling even this bounded model, validate it in a Ghidra build that supports stackltr with headless decompiler checks for: two parameters of equal size, arguments of mixed 2- and 4-byte slot sizes, a function with one argument, JSL/RTL stack effects, and caller cleanup. Keep 32-bit/pointer return support separate until tcc__retval_hi is represented correctly.
-
-## Exit conditions
-
-1. Ghidra upstream implements and ships stackltr in a supported release, or the project deliberately maintains a patched build.
-2. The above stack-argument model passes runtime/decompiler validation against compiler-generated examples.
-3. The 32-bit/pointer return mechanism is separately modelled or explicitly declared out of scope for the compiler-specific prototype.
+See the [original design note](https://github.com/kaayzouee/ghidra-65816/blob/2989d7ca1fb353b324a8e40222b9cf005d69666f/docs/opensnes-cc65816-abi-gap.md) for the candidate prototype and evidence.

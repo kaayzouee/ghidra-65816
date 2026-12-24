@@ -2,4 +2,4 @@ blank_issues_enabled: false
 contact_links:
   - name: Report a suspected vulnerability privately
     url: https://github.com/kaayzouee/ghidra-65816/security/advisories
-    about: If reporting is unavailable, contact the maintainer privately as described in SECURITY.md.
+    about: If private reporting is unavailable, contact the maintainer privately before sharing details.
