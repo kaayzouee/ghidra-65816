@@ -15,6 +15,8 @@ Use **Processor Options...** for `MF`, `XF` and `EF`. Use **Set Register Values.
 
 ## Incorrect instruction lengths
 
+For isolated PLP and XCE continuations before function creation, see [opt-in status recovery](status-recovery.md).
+
 Check incoming M/X/E state. Unknown stack values, Carry and conflicting paths can prevent inference.
 
 - [Flag65816XceCarryJoins.java](../scripts/Flag65816XceCarryJoins.java) marks suspect `XCE` paths with Warning bookmarks.
