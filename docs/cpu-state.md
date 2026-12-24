@@ -18,6 +18,6 @@ Use **Processor Options...** for `MF`, `XF` and `EF`. Use **Set Register Values.
 Check incoming M/X/E state. Unknown stack values, Carry and conflicting paths can prevent inference.
 
 - [Flag65816XceCarryJoins.java](../scripts/Flag65816XceCarryJoins.java) marks suspect `XCE` paths with Warning bookmarks.
-- [Repair65816CalleeWidths.java](../scripts/Repair65816CalleeWidths.java) handles narrow direct leaf calls with adjacent `SEP/REP #$10/#$20/#$30` before `RTS/RTL`, followed by isolated immediate code.
+- [Repair65816CalleeWidths.java](../scripts/Repair65816CalleeWidths.java) checks native direct calls with isolated immediate continuations. It requires a straight-line caller history of at most 48 instructions without incoming references, calls, PLP or XCE. It follows width-only SEP/REP, four balanced PHP/PLP saves per frame, relative branches and three nested calls. All paths must return with matching RTS/RTL and agree on M/X within 48 visits. Conflicts are printed. Equates, bookmarks, imported and user references prevent repair.
 
 Run scripts from **Window → Script Manager** after analysis. Back up the project before repairs. Ambiguous or protected analysis is skipped.
