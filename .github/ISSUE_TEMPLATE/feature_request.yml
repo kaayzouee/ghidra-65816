@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose a processor-analysis improvement or development workflow enhancement.
+description: Propose an analysis or development workflow improvement.
 title: "[Feature]: "
 labels: ["enhancement", "type: feature"]
 body:
@@ -7,7 +7,7 @@ body:
     id: area
     attributes:
       label: Technical areas
-      description: Select all that apply, or choose unsure for maintainer triage.
+      description: Select all relevant areas, or choose unsure for maintainer review.
       multiple: true
       options:
         - sleigh

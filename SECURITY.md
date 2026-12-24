@@ -1,40 +1,17 @@
-# Security Policy
+# Security policy
 
-## Supported versions
+## Report privately
 
-Security fixes are primarily applied to the current `master` branch and subsequent releases. Older releases are not guaranteed to receive backports. Use the latest available release with a compatible Ghidra version.
+Use [GitHub Security Advisories](https://github.com/kaayzouee/ghidra-65816/security/advisories) and select **Report a vulnerability**. If unavailable, contact the maintainer privately.
+
+Include the affected commit, Ghidra version, impact and minimal reproduction. Remove credentials and personal data. Allow time for investigation before disclosure.
 
 ## Scope
 
-Security reports may include:
+Report unauthorized host access, unsafe input handling with security impact, project-data loss or vulnerabilities in project-maintained artifacts and workflows.
 
-- Arbitrary host code execution or unauthorized access to files or sensitive data.
-- Unsafe handling of malformed or untrusted inputs, including resource exhaustion with a demonstrable security impact.
-- Unauthorized modification or destruction of Ghidra project data.
-- Security vulnerabilities in project-maintained scripts, loaders, analyzers, build configurations, CI workflows, dependencies, or distributed extension artifacts.
+Use [Issues](https://github.com/kaayzouee/ghidra-65816/issues) for ordinary decoding bugs and known limitations. Report Ghidra vulnerabilities [upstream](https://github.com/NationalSecurityAgency/ghidra/security).
 
-Ordinary CPU semantics errors, incorrect disassembly, unsupported functionality, and [documented limitations](docs/SUPPORT.md) should be reported through [GitHub Issues](https://github.com/kaayzouee/ghidra-65816/issues) unless a specific security impact can be demonstrated.
+## Support
 
-Vulnerabilities in Ghidra itself should be reported to the [upstream Ghidra project](https://github.com/NationalSecurityAgency/ghidra/security).
-
-## Reporting a vulnerability
-
-Submit suspected vulnerabilities privately through the project's [GitHub Security Advisories](https://github.com/kaayzouee/ghidra-65816/security/advisories) page using the **Report a vulnerability** option. If this option is unavailable, contact the maintainer privately using an available contact method before sharing sensitive details.
-
-Include, where applicable:
-
-- Affected module release or commit, Ghidra version, and environment.
-- Description of the issue, prerequisites, and security impact.
-- Reproduction steps, a minimal proof of concept, and relevant logs.
-
-Do not include credentials, personal information, or unrelated proprietary material. Test only against systems and data you are authorized to use.
-
-Please allow a reasonable opportunity for investigation and remediation before publicly disclosing exploitable details.
-
-## Response and disclosure
-
-This project is maintained on a best-effort basis. Response times, remediation deadlines, and fixes for older releases are not guaranteed.
-
-Verified reports may receive attribution under the researcher's preferred display name or GitHub username, unless anonymity is requested.
-
-This project does not operate a paid bug bounty program.
+Fixes target current `master` and subsequent releases. Backports and response deadlines are not guaranteed. Verified reports may receive credit on request. No paid bounty is offered.

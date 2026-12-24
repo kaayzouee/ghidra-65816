@@ -1,5 +1,5 @@
 name: Bug report
-description: Report an incorrect analysis result, processor-semantic bug, or development/test failure.
+description: Report incorrect analysis, CPU behavior, or a development or test failure.
 title: "[Bug]: "
 labels: ["bug", "type: bug"]
 body:
@@ -7,7 +7,7 @@ body:
     id: area
     attributes:
       label: Technical areas
-      description: Select all that apply, or choose unsure for maintainer triage.
+      description: Select all relevant areas, or choose unsure for maintainer review.
       multiple: true
       options:
         - sleigh
@@ -54,7 +54,7 @@ body:
     id: expected
     attributes:
       label: Expected behavior
-      description: Reference the W65C816 documentation, trusted test vector, or other source where possible.
+      description: Link the W65C816 documentation, a trusted test vector, or another source when available.
     validations:
       required: true
   - type: textarea
