@@ -32,6 +32,10 @@ ROM = ROM.ljust(0x100, bytes(1)) + b"".join(
     bytes.fromhex(case).ljust(0x10, bytes(1)) for case in XCE_CASES
 )
 
+ROM = ROM.ljust(0x240, bytes(1)) + bytes.fromhex(
+    "d0 02 e2 20 a9 12 ea 60"
+).ljust(0x10, bytes(1)) + bytes.fromhex("d0 02 ea ea a9 12 34 60")
+
 EXPECTED = {
     0x8000: ("SEI", 1), 0x8001: ("CLC", 1), 0x8002: ("XCE", 1),
     0x8003: ("LDX", 2), 0x8005: ("STZ", 3), 0x8008: ("LDA", 2),
@@ -43,6 +47,7 @@ EXPECTED = {
     0x802E: ("LDA", 3), 0x8031: ("RTI", 1), 0x8032: ("REP", 2),
     0x8034: ("LDA", 3), 0x8037: ("CLC", 1), 0x8038: ("ADC", 3),
     0x803B: ("STA", 3), 0x803E: ("SEP", 2), 0x8040: ("RTS", 1),
+    0x8250: ("BNE", 2), 0x8253: ("NOP", 1), 0x8254: ("LDA", 3),
 }
 
 
@@ -112,6 +117,12 @@ def main() -> None:
         joins = join_report.read_text(encoding="utf-8").splitlines()
         if joins != ["XCE_JOIN|008174|008171|SEC"]:
             raise AssertionError(f"Expected only the conditional XCE join warning: {joins}")
+
+        if ("Flag65816XceCarryJoins.java> 008244 LDA from 008242 [M1 X0 E0] "
+                "and 008240 [M0 X0 E0]") not in completed.stdout:
+            raise AssertionError("Missing conflicting M/X join:\n" + completed.stdout)
+        if "Flag65816XceCarryJoins.java> 008254 " in completed.stdout:
+            raise AssertionError("Matching M/X join incorrectly reported:\n" + completed.stdout)
 
         bad_references = [
             f"{address:06x}" for address, (_, _, selfrefs) in actual.items()

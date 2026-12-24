@@ -120,6 +120,14 @@ public class G65816IssueCheck extends GhidraScript {
             }
             analyzeAll(currentProgram);
 
+            for (long offset : new long[] {0x8240, 0x8250}) {
+                DisassembleCommand joinCommand = new DisassembleCommand(toAddr(offset), null, true);
+                joinCommand.setInitialContext(subroutineContext);
+                if (!joinCommand.applyTo(currentProgram, monitor)) {
+                    throw new AssertionError("Join disassembly failed: " + joinCommand.getStatusMsg());
+                }
+            }
+
             for (Instruction instruction : currentProgram.getListing().getInstructions(true)) {
                 int selfReferences = 0;
                 for (Reference reference : instruction.getReferencesFrom()) {
