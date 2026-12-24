@@ -8,3 +8,12 @@ Apply the following series in order to [NationalSecurityAgency/ghidra](https://g
 The first commit's sole parent is the base above. The [build script](../../scripts/build-bank-fetch.py) checks the applied tree against `95b40ca08faad10983d1bcbf8b00a3dc822a5b09` before running Gradle. See [Development](../../DEVELOPMENT.md#patched-ghidra) for the build and strict test.
 
 The patch modifies Ghidra SoftwareModeling. Its Ghidra material retains the upstream [Apache 2.0 license](LICENSE) and [NOTICE](NOTICE). These files are separate from the MIT extension and excluded from the extension ZIP.
+
+## Release backports
+
+The original DEV series remains unchanged. Two backports carry the same core changes, including FollowFlow, to the release families. Both retain upstream licensing and attribution. The 12.1.x patch adapts the older `CodeManager` undefined-data lookup and `InstructionDB` imports; the 12.2 patch is a clean three-way application to that release.
+
+- [bank-fetch-12.1.patch](bank-fetch-12.1.patch): 12.1, 12.1.2, 12.1.3 and 12.1.4.
+- [bank-fetch-12.2.patch](bank-fetch-12.2.patch): 12.2.
+
+The build script pins each release commit and its resulting tree separately. Use `--target <version>` to build and strictly validate the matching pair; a successful application alone does not establish runtime support. The release matrix is manual-only.

@@ -41,11 +41,11 @@ python3 scripts/ci/test-snes-loader.py
 
 ## Patched Ghidra
 
-Stock Ghidra fetches instructions linearly across bank boundaries. The [pinned Ghidra 12.3 DEV patch](patches/ghidra/README.md) and matching extension enable bank-local fetch.
+Stock Ghidra fetches instructions linearly across bank boundaries. The [pinned Ghidra patch series](patches/ghidra/README.md) and matching extension enable bank-local fetch. The default target is 12.3 DEV.
 
 ### Build
 
-Use Git, a 64-bit JDK 25, Python 3.9–3.15 with pip and the [native build tools](https://github.com/NationalSecurityAgency/ghidra/blob/c5dfd33d93f7368e8a8b569c18a5d33af834e4f8/README.md). Linux and macOS need GCC or Clang and make. Windows needs MSVC, the Windows SDK and C++ ATL. Ghidra's Gradle wrapper downloads dependencies.
+Use Git, a 64-bit JDK matching the target (21 for 12.1.x, 25 for 12.2 and 12.3 DEV), Python 3.9–3.14 for 12.1.x or 3.9–3.15 for 12.2 and 12.3 DEV (with pip) and the [native build tools](https://github.com/NationalSecurityAgency/ghidra/blob/c5dfd33d93f7368e8a8b569c18a5d33af834e4f8/README.md). Linux and macOS need GCC or Clang and make. Windows needs MSVC, the Windows SDK and C++ ATL. Ghidra's Gradle wrapper downloads dependencies.
 
 From the extension root, choose a new output directory outside both checkouts. Keep the path short on Windows. To fetch the pinned source automatically, run
 
@@ -53,7 +53,13 @@ From the extension root, choose a new output directory outside both checkouts. K
 python3 scripts/build-bank-fetch.py --output ../bank-build
 ```
 
-Alternatively, supply a clean checkout at the exact base revision.
+For a supported release target, select its pinned source instead, for example:
+
+```bash
+python3 scripts/build-bank-fetch.py --target 12.2 --output ../bank-build-12.2
+```
+
+Alternatively, supply a clean checkout at the selected target's exact base revision. The following example uses the default DEV target.
 
 ```bash
 git init ../ghidra-base
@@ -81,7 +87,7 @@ GHIDRA_BANK_WRAP_REQUIRED=1 python3 scripts/ci/test-bank-boundary.py
 
 [Repair65816BankFallthrough.java](scripts/Repair65816BankFallthrough.java) corrects flow for instructions ending at `$xx:FFFF`. Back up the project first. It skips straddling instructions and manual overrides. A headless argument specifies the report path.
 
-Stock CI runs `python3 scripts/ci/test-bank-boundary.py` as characterization of the known limitation, including the parser and repair probes. The optional stock workflow input `require_bank_wrap` deliberately fails on linear fetch. The patched build requires wrapped bytes, the correct successor, and complete forward and backward function flow before any repairs. The patched-build CI runs for changes to the patch series, staged extension inputs, build script, or strict-test inputs. See [Design findings](docs/program-bank-boundary-design.md).
+Stock CI runs `python3 scripts/ci/test-bank-boundary.py` as characterization of the known limitation, including the parser and repair probes. The optional stock workflow input `require_bank_wrap` deliberately fails on linear fetch. The patched build requires wrapped bytes, the correct successor, and complete forward and backward function flow before any repairs. The default DEV patched-build CI runs for changes to the patch series, staged extension inputs, build script, or strict-test inputs. The optional **Patched Ghidra releases (maintainers only)** workflow runs the five release source builds and the same strict check only on manual dispatch; the ordinary stock matrix is unchanged. See [Design findings](docs/program-bank-boundary-design.md).
 
 ## CPU changes
 
