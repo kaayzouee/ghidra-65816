@@ -40,6 +40,10 @@ STATUS_CASES = [
     "08 e2 30 28 a9 12 ea 60",
     "38 ea fb c2 30 a9 12 ea 60",
     "38 d0 01 a9 18 ea fb c2 30 a9 12 ea 60",
+    "f4 20 10 28 a9 12 ea 60",          # PEA low byte: M=1, X=0
+    "f4 10 20 28 28 a9 12 ea 60",       # PEA high byte after two pulls
+    "08 e2 30 08 28 28 a9 12 ea 60",   # Nested PHP saves
+    "08 e2 30 48 28 a9 12 ea 60",      # Unknown PHA masks saved status
 ]
 ROM = ROM.ljust(0x280, bytes(1)) + b"".join(
     bytes.fromhex(case).ljust(0x10, bytes(1)) for case in STATUS_CASES

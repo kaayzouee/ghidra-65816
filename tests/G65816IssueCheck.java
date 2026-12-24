@@ -25,7 +25,8 @@ public class G65816IssueCheck extends GhidraScript {
     }
 
     private void checkStatusRecovery(RegisterValue native16) throws Exception {
-        for (long entry : new long[] {0x8280, 0x8290, 0x82a3}) {
+        for (long entry : new long[] {0x8280, 0x8290, 0x82a3, 0x82b0, 0x82c0, 0x82d0,
+                0x82e0}) {
             DisassembleCommand command = new DisassembleCommand(toAddr(entry), null, true);
             command.setInitialContext(native16);
             if (!command.applyTo(currentProgram, monitor)) {
@@ -44,11 +45,19 @@ public class G65816IssueCheck extends GhidraScript {
         checkWidth(0x8284, 2, 1, 1, 0);
         checkWidth(0x8295, 3, 0, 0, 0);
         checkWidth(0x82a9, 3, 0, 0, 0);
+        checkWidth(0x82b4, 3, 0, 0, 0);
+        checkWidth(0x82c5, 3, 0, 0, 0);
+        checkWidth(0x82d6, 2, 1, 1, 0);
+        checkWidth(0x82e5, 2, 1, 1, 0);
 
         runScript("Repair65816Status.java");
         checkWidth(0x8284, 3, 0, 0, 0);
         checkWidth(0x8295, 2, 1, 1, 1);
         checkWidth(0x82a9, 3, 0, 0, 0);
+        checkWidth(0x82b4, 2, 1, 0, 0);
+        checkWidth(0x82c5, 2, 1, 0, 0);
+        checkWidth(0x82d6, 3, 0, 0, 0);
+        checkWidth(0x82e5, 2, 1, 1, 0);
     }
 
     @Override
