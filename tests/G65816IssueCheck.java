@@ -6,6 +6,7 @@ import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.model.listing.Function;
@@ -13,6 +14,43 @@ import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.symbol.Reference;
 
 public class G65816IssueCheck extends GhidraScript {
+    private void checkWidth(long offset, int length, int m, int x, int e) {
+        Instruction i = currentProgram.getListing().getInstructionAt(toAddr(offset));
+        if (i == null || !"LDA".equals(i.getMnemonicString()) || i.getLength() != length
+                || !BigInteger.valueOf(m).equals(i.getValue(currentProgram.getRegister("ctx_MF"), false))
+                || !BigInteger.valueOf(x).equals(i.getValue(currentProgram.getRegister("ctx_XF"), false))
+                || !BigInteger.valueOf(e).equals(i.getValue(currentProgram.getRegister("ctx_EF"), false))) {
+            throw new AssertionError("Unexpected status or LDA length at " + toAddr(offset));
+        }
+    }
+
+    private void checkStatusRecovery(RegisterValue native16) throws Exception {
+        for (long entry : new long[] {0x8280, 0x8290, 0x82a3}) {
+            DisassembleCommand command = new DisassembleCommand(toAddr(entry), null, true);
+            command.setInitialContext(native16);
+            if (!command.applyTo(currentProgram, monitor)) {
+                throw new AssertionError("Status disassembly failed at " + toAddr(entry));
+            }
+        }
+        Address start = toAddr(0x82a0);
+        DisassembleCommand branch = new DisassembleCommand(start,
+            new AddressSet(start, start.add(2)), true);
+        branch.setInitialContext(native16);
+        if (!branch.applyTo(currentProgram, monitor)
+                || !currentProgram.getReferenceManager().hasReferencesTo(toAddr(0x82a4))) {
+            throw new AssertionError("Missing overlapping branch before XCE");
+        }
+        checkWidth(0x82a3, 3, 0, 0, 0);
+        checkWidth(0x8284, 2, 1, 1, 0);
+        checkWidth(0x8295, 3, 0, 0, 0);
+        checkWidth(0x82a9, 3, 0, 0, 0);
+
+        runScript("Repair65816Status.java");
+        checkWidth(0x8284, 3, 0, 0, 0);
+        checkWidth(0x8295, 2, 1, 1, 1);
+        checkWidth(0x82a9, 3, 0, 0, 0);
+    }
+
     @Override
     protected void run() throws Exception {
         String[] args = getScriptArgs();
@@ -141,6 +179,9 @@ public class G65816IssueCheck extends GhidraScript {
                 out.printf("%06x|%d|%d|%s%n", instruction.getAddress().getOffset(),
                         selfReferences, instruction.getLength(), instruction.getMnemonicString());
             }
+
+            checkStatusRecovery(subroutineContext);
+            out.println("STATUS_RECOVERY|PASS");
 
             DecompInterface decompiler = new DecompInterface();
             try {

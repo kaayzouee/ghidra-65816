@@ -36,6 +36,15 @@ ROM = ROM.ljust(0x240, bytes(1)) + bytes.fromhex(
     "d0 02 e2 20 a9 12 ea 60"
 ).ljust(0x10, bytes(1)) + bytes.fromhex("d0 02 ea ea a9 12 34 60")
 
+STATUS_CASES = [
+    "08 e2 30 28 a9 12 ea 60",
+    "38 ea fb c2 30 a9 12 ea 60",
+    "38 d0 01 a9 18 ea fb c2 30 a9 12 ea 60",
+]
+ROM = ROM.ljust(0x280, bytes(1)) + b"".join(
+    bytes.fromhex(case).ljust(0x10, bytes(1)) for case in STATUS_CASES
+)
+
 EXPECTED = {
     0x8000: ("SEI", 1), 0x8001: ("CLC", 1), 0x8002: ("XCE", 1),
     0x8003: ("LDX", 2), 0x8005: ("STZ", 3), 0x8008: ("LDA", 2),
@@ -63,6 +72,7 @@ def main() -> None:
         scripts.mkdir()
         shutil.copy2(ROOT / "tests" / "G65816IssueCheck.java", scripts)
         shutil.copy2(ROOT / "scripts" / "Flag65816XceCarryJoins.java", scripts)
+        shutil.copy2(ROOT / "scripts" / "Repair65816Status.java", scripts)
         join_report = work / "xce-joins.txt"
         command = [
             analyze_headless(GHIDRA), str(project), "issues",
@@ -130,6 +140,11 @@ def main() -> None:
         ]
         if bad_references:
             raise AssertionError("Instruction references its own bytes: " + ", ".join(bad_references))
+        if "STATUS_RECOVERY|PASS" not in listing.splitlines():
+            raise AssertionError("Status recovery regression failed:\n" + completed.stdout)
+        if not any("0082a6 " in line and "unresolved." in line
+                   for line in completed.stdout.splitlines()):
+            raise AssertionError("Overlapping XCE path was not rejected:\n" + completed.stdout)
         if "FAILED " in decompiled or "0x35" not in decompiled or "0x13" not in decompiled:
             raise AssertionError("Decompiler did not preserve the immediate constants:\\n" + decompiled)
         print(f"Issue disassembly regressions: {len(EXPECTED)} instructions, no self references, constants preserved")
