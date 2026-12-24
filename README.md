@@ -1,4 +1,4 @@
-# Ghidra 65816
+<h1 align="center">Ghidra 65816</h1>
 
 <p align="center">
   <i>WDC W65C816S disassembly and SNES cartridge analysis for Ghidra.</i>
