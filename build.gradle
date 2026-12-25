@@ -43,7 +43,8 @@ buildExtension {
         if (path == 'data/languages/65816.sla') {
             if (entry.file != compiledLanguage.get().asFile) entry.exclude()
         } else if (path in ['scripts/Flag65816XceCarryJoins.java', 'scripts/Repair65816BankFallthrough.java',
-                            'scripts/Repair65816CalleeWidths.java', 'scripts/Repair65816Status.java']) {
+                            'scripts/Repair65816CalleeWidths.java', 'scripts/Repair65816Status.java',
+                            'scripts/Recover65816DataReferences.java']) {
             entry.path = "${project.name}/ghidra_scripts/${entry.name}"
         } else if (!(path in ['Module.manifest', 'extension.properties', 'LICENSE', 'CONTRIBUTORS', 'INSTALL.md',
                               "lib/${project.name}.jar".toString()]) &&

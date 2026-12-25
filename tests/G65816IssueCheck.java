@@ -1,5 +1,6 @@
 import java.io.PrintStream;
 import java.math.BigInteger;
+import java.util.HexFormat;
 
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.decompiler.DecompInterface;
@@ -12,6 +13,8 @@ import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.symbol.Reference;
+import ghidra.program.model.symbol.RefType;
+import ghidra.program.model.symbol.SourceType;
 
 public class G65816IssueCheck extends GhidraScript {
     private void checkWidth(long offset, int length, int m, int x, int e) {
@@ -58,6 +61,69 @@ public class G65816IssueCheck extends GhidraScript {
         checkWidth(0x82c5, 2, 1, 0, 0);
         checkWidth(0x82d6, 3, 0, 0, 0);
         checkWidth(0x82e5, 2, 1, 1, 0);
+    }
+
+    private void checkDataReference(long from, long target, SourceType source) {
+        Instruction i = getInstructionAt(toAddr(from));
+        if (i == null || !"LDA".equals(i.getMnemonicString())) {
+            throw new AssertionError("Missing LDA at " + toAddr(from));
+        }
+        Reference[] refs = i.getReferencesFrom();
+        if (target < 0 ? refs.length != 0
+                : refs.length != 1 || !refs[0].getToAddress().equals(toAddr(target))
+                    || refs[0].getOperandIndex() != 0 || refs[0].getReferenceType() != RefType.READ
+                    || refs[0].getSource() != source) {
+            throw new AssertionError("Unexpected data reference at " + toAddr(from));
+        }
+    }
+
+    private void checkDataRecovery(RegisterValue native16) throws Exception {
+        var memory = currentProgram.getMemory();
+        memory.createInitializedBlock("data-test-80", toAddr(0x808000), 0x140, (byte) 0, monitor, false);
+        memory.createInitializedBlock("data-test-81", toAddr(0x818000), 0x140, (byte) 0, monitor, false);
+        memory.createInitializedBlock("data-test-dp", toAddr(0x1200), 0x100, (byte) 0, monitor, false);
+        long[] entries = {0x808040, 0x818000, 0x818010, 0x808050,
+            0x808000, 0x808010, 0x808020, 0x808030};
+        String[] code = {
+            "4b ab 60",                    // Same-bank RTS
+            "4b ab 60",                    // Other-bank RTS
+            "4b ab 6b",                    // Other-bank RTL
+            "5c 00 80 81",                 // JML to other-bank RTS
+            "20 40 80 ad 20 81 60",        // JSR, LDA
+            "20 50 80 ad 20 81 60",        // JSR to bank-changing tail jump
+            "22 10 80 81 ad 20 81 60",     // JSL, LDA
+            "f4 00 12 2b a5 34 60",        // PEA, PLD, LDA
+        };
+        for (int n = 0; n < entries.length; n++) {
+            memory.setBytes(toAddr(entries[n]), HexFormat.ofDelimiter(" ").parseHex(code[n]));
+        }
+        for (long entry : entries) {
+            if (getInstructionAt(toAddr(entry)) != null) {
+                continue;
+            }
+            DisassembleCommand command = new DisassembleCommand(toAddr(entry), null, true);
+            command.setInitialContext(native16);
+            if (!command.applyTo(currentProgram, monitor)) {
+                throw new AssertionError("Reference recovery disassembly failed at " + toAddr(entry));
+            }
+        }
+        for (long from : new long[] {0x808003, 0x808013, 0x808024, 0x808034}) {
+            checkDataReference(from, -1, null);
+        }
+
+        runScript("Recover65816DataReferences.java");
+        checkDataReference(0x808003, 0x808120, SourceType.ANALYSIS);
+        checkDataReference(0x808013, -1, null);
+        checkDataReference(0x808024, 0x818120, SourceType.ANALYSIS);
+        checkDataReference(0x808034, 0x1234, SourceType.ANALYSIS);
+
+        currentProgram.getReferenceManager().addMemoryReference(toAddr(0x808003),
+            toAddr(0x808122), RefType.READ, SourceType.USER_DEFINED, 0);
+        runScript("Recover65816DataReferences.java");
+        checkDataReference(0x808003, 0x808122, SourceType.USER_DEFINED);
+        checkDataReference(0x808013, -1, null);
+        checkDataReference(0x808024, 0x818120, SourceType.ANALYSIS);
+        checkDataReference(0x808034, 0x1234, SourceType.ANALYSIS);
     }
 
     @Override
@@ -203,6 +269,8 @@ public class G65816IssueCheck extends GhidraScript {
             } finally {
                 decompiler.dispose();
             }
+            checkDataRecovery(subroutineContext);
+            out.println("DATA_RECOVERY|PASS");
         }
     }
 }
