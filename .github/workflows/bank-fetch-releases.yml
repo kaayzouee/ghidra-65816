@@ -1,36 +1,55 @@
 name: Patched Ghidra releases (maintainers only)
-
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
-  group: bank-fetch-releases-${{ github.ref }}
+  group: release-build-v1.1.0
   cancel-in-progress: false
-
+env:
+  RELEASE_TAG: v1.1.0
+  SOURCE_SHA: 953608b9c67ca6eeb01405674b7ac4417e8d83c4
 jobs:
-  validate:
-    name: Patched Ghidra ${{ matrix.version }}
+  package:
+    name: Release packages ${{ matrix.version }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
           - version: "12.1"
+            date: "20260513"
+            sha256: "aa5cbcbbf48f41ca185fce900e19592f1ade4cd5994eb6e0ede468dac8a6f302"
             java: "21"
+            gradle: "8.5"
           - version: "12.1.2"
+            date: "20260605"
+            sha256: "b62e81a0390618466c019c60d8c2f796ced2509c4c1aea4a37644a77272cf99d"
             java: "21"
+            gradle: "8.5"
           - version: "12.1.3"
+            date: "20260817"
+            sha256: "93a5d11a9ad510622acaaf908c556a7b9b764d338e78a7567f3689bf5081fd54"
             java: "21"
+            gradle: "8.5"
           - version: "12.1.4"
+            date: "20260921"
+            sha256: "ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db"
             java: "21"
+            gradle: "8.5"
           - version: "12.2"
+            date: "20261016"
+            sha256: "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67"
             java: "25"
+            gradle: "9.1.0"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 953608b9c67ca6eeb01405674b7ac4417e8d83c4
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -39,5 +58,121 @@ jobs:
         with:
           python-version: "3.12"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build pinned release and run strict headless regression
-        run: python3 scripts/build-bank-fetch.py --target "${{ matrix.version }}" --output "$RUNNER_TEMP/bank-build"
+        with:
+          gradle-version: ${{ matrix.gradle }}
+      - name: Compile and validate stock extension
+        env:
+          VERSION: ${{ matrix.version }}
+          RELEASE_DATE: ${{ matrix.date }}
+          EXPECTED_SHA: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          stock="$RUNNER_TEMP/stock"
+          mkdir -p "$stock" "$RUNNER_TEMP/release-assets"
+          zip="$stock/ghidra.zip"
+          curl --fail --location --retry 3 --output "$zip" "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${VERSION}_build/ghidra_${VERSION}_PUBLIC_${RELEASE_DATE}.zip"
+          echo "$EXPECTED_SHA  $zip" | sha256sum --check --strict
+          unzip -q "$zip" -d "$stock"
+          rm "$zip"
+          props="$(find "$stock" -type f -path '*/Ghidra/application.properties' -print -quit)"
+          test -n "$props"
+          export GHIDRA_INSTALL_DIR="$(dirname "$(dirname "$props")")"
+          mkdir "$stock/ghidra-65816"
+          git archive HEAD | tar -x -C "$stock/ghidra-65816"
+          cd "$stock/ghidra-65816"
+          gradle --no-daemon buildExtension
+          shopt -s nullglob
+          archives=(dist/*.zip)
+          test "${#archives[@]}" -eq 1
+          unzip -tq "${archives[0]}"
+          unzip -q "${archives[0]}" -d "$GHIDRA_INSTALL_DIR/Ghidra/Extensions"
+          python3 scripts/ci/test-snes-loader.py
+          cp "${archives[0]}" "$RUNNER_TEMP/release-assets/ghidra-65816-v1.1.0-ghidra-${VERSION}-stock.zip"
+          cd "$GITHUB_WORKSPACE"
+          rm -rf "$stock"
+      - name: Build patched Ghidra and matching extension; strict bank-wrap validation
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          python3 scripts/build-bank-fetch.py --target "$VERSION" --output "$RUNNER_TEMP/bank-build"
+          shopt -s nullglob
+          cores=("$RUNNER_TEMP"/bank-build/ghidra/build/dist/ghidra_*.zip)
+          extensions=("$RUNNER_TEMP"/bank-build/*-bank-fetch.zip)
+          test "${#cores[@]}" -eq 1
+          test "${#extensions[@]}" -eq 1
+          unzip -tq "${cores[0]}"
+          unzip -tq "${extensions[0]}"
+          mv "${cores[0]}" "$RUNNER_TEMP/release-assets/ghidra-${VERSION}-v1.1.0-bank-fetch-linux-x86_64.zip"
+          mv "${extensions[0]}" "$RUNNER_TEMP/release-assets/ghidra-65816-v1.1.0-ghidra-${VERSION}-bank-fetch.zip"
+      - name: Hash and attach validated packages to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release-assets"
+          sha256sum *.zip > "SHA256SUMS-${VERSION}.txt"
+          sha256sum --check "SHA256SUMS-${VERSION}.txt"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft | grep -Fx true
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" *.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checksums-${{ matrix.version }}
+          path: ${{ runner.temp }}/release-assets/SHA256SUMS-*.txt
+          if-no-files-found: error
+  finalize:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 953608b9c67ca6eeb01405674b7ac4417e8d83c4
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: checksums-*
+          path: checksums
+          merge-multiple: true
+      - name: Package pinned source patches and validate all checksums
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p final-assets
+          git archive --format=zip --output=final-assets/ghidra-65816-v1.1.0-bank-fetch-patches.zip HEAD patches/ghidra
+          cd final-assets
+          cat ../checksums/SHA256SUMS-*.txt > SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 15
+          sha256sum ghidra-65816-v1.1.0-bank-fetch-patches.zip >> SHA256SUMS.txt
+          LC_ALL=C sort -k2 -o SHA256SUMS.txt SHA256SUMS.txt
+          test "$(awk '{print $2}' SHA256SUMS.txt | sort -u | wc -l)" -eq 16
+      - name: Attach patch bundle and checksum manifest, verify remote assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft | grep -Fx true
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" final-assets/*
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate > "$RUNNER_TEMP/releases.json"
+          jq -s --arg tag "$RELEASE_TAG" '[.[][] | select(.draft == true and .tag_name == $tag)] | if length == 1 then .[0] else error("expected exactly one draft") end' "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/draft.json"
+          while read -r hash name; do
+            jq -e --arg name "$name" --arg digest "sha256:$hash" 'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $digest)' "$RUNNER_TEMP/draft.json" >/dev/null
+          done < final-assets/SHA256SUMS.txt
+          manifest_hash="$(sha256sum final-assets/SHA256SUMS.txt | cut -d ' ' -f1)"
+          jq -e --arg digest "sha256:$manifest_hash" 'any(.assets[]; .name == "SHA256SUMS.txt" and .state == "uploaded" and .digest == $digest)' "$RUNNER_TEMP/draft.json" >/dev/null
+          test "$(jq '.assets | length' "$RUNNER_TEMP/draft.json")" -eq 17
+          echo "All 17 assets verified on the draft." >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish verified release at the pinned source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          draft_id="$(jq -r .id "$RUNNER_TEMP/draft.json")"
+          test -n "$draft_id"
+          current="$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)"
+          test "$current" = "$SOURCE_SHA"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$draft_id" -f target_commitish="$SOURCE_SHA" -F draft=false -f make_latest=true --jq .html_url
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft | grep -Fx false
