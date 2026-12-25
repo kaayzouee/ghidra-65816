@@ -223,7 +223,8 @@ public class G65816SnesCheck extends GhidraScript {
             check(currentProgram.getListing().getDefinedDataAt(toAddr(0xffe4)) == null &&
                 getReferencesFrom(toAddr(0xffe4)).length == 0, "raw vector");
             for (String script : new String[] { "Flag65816XceCarryJoins.java", "Repair65816BankFallthrough.java",
-                    "Repair65816CalleeWidths.java", "Repair65816Status.java" }) {
+                    "Repair65816CalleeWidths.java", "Repair65816Status.java",
+                    "Recover65816DataReferences.java" }) {
                 check(GhidraScriptUtil.findScriptByName(script) != null, "Missing installed script " + script);
             }
             check(currentProgram.getExecutableFormat().equals("Raw Binary"), "binary loader");

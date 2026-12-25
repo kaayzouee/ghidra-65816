@@ -77,6 +77,7 @@ def main() -> None:
         shutil.copy2(ROOT / "tests" / "G65816IssueCheck.java", scripts)
         shutil.copy2(ROOT / "scripts" / "Flag65816XceCarryJoins.java", scripts)
         shutil.copy2(ROOT / "scripts" / "Repair65816Status.java", scripts)
+        shutil.copy2(ROOT / "scripts" / "Recover65816DataReferences.java", scripts)
         join_report = work / "xce-joins.txt"
         command = [
             analyze_headless(GHIDRA), str(project), "issues",
@@ -144,6 +145,8 @@ def main() -> None:
         ]
         if bad_references:
             raise AssertionError("Instruction references its own bytes: " + ", ".join(bad_references))
+        if "DATA_RECOVERY|PASS" not in decompiled.splitlines():
+            raise AssertionError("Data reference recovery regression failed:\\n" + completed.stdout)
         if "STATUS_RECOVERY|PASS" not in listing.splitlines():
             raise AssertionError("Status recovery regression failed:\n" + completed.stdout)
         if not any("0082a6 " in line and "unresolved." in line
