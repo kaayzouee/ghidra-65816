@@ -1,5 +1,8 @@
 import java.io.PrintStream;
 import java.math.BigInteger;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.cmd.function.CreateFunctionCmd;
@@ -8,6 +11,12 @@ import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.address.AddressSetView;
+import ghidra.program.model.block.BasicBlockModel;
+import ghidra.program.model.block.CodeBlock;
+import ghidra.program.model.block.CodeBlockIterator;
+import ghidra.program.model.block.CodeBlockReference;
+import ghidra.program.model.block.CodeBlockReferenceIterator;
+import ghidra.program.model.block.SimpleBlockModel;
 import ghidra.program.model.block.FollowFlow;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.lang.RegisterValue;
@@ -379,6 +388,143 @@ public class G65816BankBoundaryCheck extends GhidraScript {
                 "; forward=" + body + "; backward=" + backward);
         }
         out.println("case=functionbody|passed=1");
+
+        // The gap between the wrapped bytes and opcode can contain independent code.
+        Address unrelated = toAddr(0x0a8000);
+        createExecutableBlock(currentProgram.getMemory(), "bank0a-gap", 0x0a8000, 1,
+            (byte) 0x60);
+        DisassembleCommand unrelatedCommand = new DisassembleCommand(unrelated, null, false);
+        unrelatedCommand.setInitialContext(context);
+        if (!unrelatedCommand.applyTo(currentProgram, monitor) ||
+                currentProgram.getListing().getInstructionAt(unrelated) == null) {
+            throw new AssertionError("Failed to disassemble unrelated RTS");
+        }
+
+        AddressSet expectedEntryBlock = new AddressSet(entry, entry);
+        expectedEntryBlock.addRange(toAddr(0x0a0000), toAddr(0x0a0001));
+        for (SimpleBlockModel model : new SimpleBlockModel[] {
+                new BasicBlockModel(currentProgram), new SimpleBlockModel(currentProgram)}) {
+            // Look up both the bank-start offcut and successor before the opcode.
+            CodeBlock entryBlock = model.getFirstCodeBlockContaining(toAddr(0x0a0000), monitor);
+            CodeBlock exitBlock = model.getCodeBlockAt(exit, monitor);
+            if (entryBlock == null || exitBlock == null ||
+                    !entry.equals(entryBlock.getFirstStartAddress()) ||
+                    !expectedEntryBlock.hasSameAddresses(entryBlock) ||
+                    !new AddressSet(exit, exit).hasSameAddresses(exitBlock) ||
+                    model.getCodeBlockAt(entry, monitor) != entryBlock ||
+                    model.getFirstCodeBlockContaining(toAddr(0x0a0001), monitor) != entryBlock) {
+                throw new AssertionError("Incorrect wrapped block extent or entry point");
+            }
+            AddressSet blockBytes = new AddressSet(entryBlock);
+            blockBytes.add(exitBlock);
+            if (!expected.hasSameAddresses(blockBytes)) {
+                throw new AssertionError("Wrapped basic blocks expected " + expected +
+                    "; actual=" + blockBytes);
+            }
+
+            checkBlockEdge(entryBlock.getDestinations(monitor), entry, exit);
+            checkBlockEdge(exitBlock.getSources(monitor), entry, exit);
+
+            AddressSet selection = new AddressSet(expected);
+            selection.addRange(unrelated, unrelated);
+            checkBlockStarts(model, selection, Set.of(entry, exit, unrelated));
+
+            // A later selected offcut still identifies its owner when the opcode is excluded.
+            Address earlier = toAddr(0x04ffff);
+            AddressSet offcutSelection = new AddressSet(earlier, earlier);
+            offcutSelection.addRange(toAddr(0x0a0000), toAddr(0x0a0000));
+            offcutSelection.addRange(unrelated, unrelated);
+            checkBlockStarts(model, offcutSelection, Set.of(earlier, entry, unrelated));
+
+            // A contiguous selection that starts before the bank must not skip its offcut.
+            AddressSet bankStartSelection = new AddressSet(toAddr(0x09fffe), toAddr(0x0a0001));
+            checkBlockStarts(model, bankStartSelection, Set.of(entry));
+        }
+
+        checkBankFallthroughOverrides(context);
+        out.println("case=basicblock|passed=1");
+    }
+
+    private void checkBankFallthroughOverrides(RegisterValue context) throws Exception {
+        // A two-byte instruction ends exactly at the bank edge; neither byte wraps.
+        Memory memory = currentProgram.getMemory();
+        createExecutableBlock(memory, "bank06-end", 0x06fffe, 2, (byte) 0);
+        setBytes(memory, 0x06fffe, new byte[] {(byte) 0xa9, 0x42});
+        createExecutableBlock(memory, "bank06-low", 0x060000, 2, (byte) 0x60);
+        Address entry = toAddr(0x06fffe);
+        Address exit = toAddr(0x060000);
+        Address override = toAddr(0x060001);
+        for (Address address : new Address[] {entry, exit, override}) {
+            DisassembleCommand command = new DisassembleCommand(address, null, false);
+            command.setInitialContext(context);
+            if (!command.applyTo(currentProgram, monitor) ||
+                    currentProgram.getListing().getInstructionAt(address) == null) {
+                throw new AssertionError("Failed to disassemble bank-end fixture at " + address);
+            }
+        }
+
+        // The ordinary bank-local fall-through is implicit.
+        checkBankBlockEdge(entry, exit);
+
+        Instruction instr = currentProgram.getListing().getInstructionAt(entry);
+        instr.setLengthOverride(1);
+        if (!instr.isLengthOverridden() || instr.isFallThroughOverridden() ||
+                !exit.equals(instr.getFallThrough()) ||
+                !Arrays.stream(instr.getReferencesFrom()).anyMatch(ref ->
+                    ref.getReferenceType().isFallthrough() && exit.equals(ref.getToAddress()))) {
+            throw new AssertionError("Expected stored fall-through from length override");
+        }
+        checkBankBlockEdge(entry, exit);
+
+        // A user-defined fall-through also has a stored reference.
+        instr.setFallThrough(override);
+        if (!instr.isFallThroughOverridden() || !override.equals(instr.getFallThrough())) {
+            throw new AssertionError("Expected explicit bank-local fall-through override");
+        }
+        checkBankBlockEdge(entry, override);
+    }
+
+    private void checkBankBlockEdge(Address from, Address to) throws Exception {
+        for (SimpleBlockModel model : new SimpleBlockModel[] {
+                new BasicBlockModel(currentProgram), new SimpleBlockModel(currentProgram)}) {
+            CodeBlock source = model.getCodeBlockAt(from, monitor);
+            CodeBlock destination = model.getCodeBlockAt(to, monitor);
+            if (source == null || destination == null) {
+                throw new AssertionError("Missing bank-local blocks for " + from + " -> " + to);
+            }
+            checkBlockEdge(source.getDestinations(monitor), from, to);
+            checkBlockEdge(destination.getSources(monitor), from, to);
+        }
+    }
+
+    private void checkBlockStarts(SimpleBlockModel model, AddressSet selection,
+            Set<Address> expected) throws Exception {
+        CodeBlockIterator blocks = model.getCodeBlocksContaining(selection, monitor);
+        Set<Address> starts = new HashSet<>();
+        while (blocks.hasNext()) {
+            if (!starts.add(blocks.next().getFirstStartAddress())) {
+                throw new AssertionError("Wrapped block was returned twice");
+            }
+        }
+        if (!starts.equals(expected)) {
+            throw new AssertionError("Expected blocks " + expected + "; actual=" + starts);
+        }
+    }
+
+    private void checkBlockEdge(CodeBlockReferenceIterator edges, Address from, Address to)
+            throws Exception {
+        int matches = 0;
+        while (edges.hasNext()) {
+            CodeBlockReference edge = edges.next();
+            if (edge.getFlowType().isFallthrough() && from.equals(edge.getReferent()) &&
+                    to.equals(edge.getReference()) && from.equals(edge.getSourceAddress()) &&
+                    to.equals(edge.getDestinationAddress())) {
+                matches++;
+            }
+        }
+        if (matches != 1) {
+            throw new AssertionError("Expected one wrapped fall-through edge; got " + matches);
+        }
     }
 
     @Override
