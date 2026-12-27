@@ -41,7 +41,7 @@ python3 scripts/ci/test-snes-loader.py
 
 ## Patched Ghidra
 
-Stock Ghidra fetches instructions linearly across bank boundaries. The [pinned Ghidra patch series](patches/ghidra/README.md) and matching extension enable bank-local fetch. The default target is 12.3 DEV.
+Stock Ghidra fetches instructions linearly across bank boundaries. The [pinned Ghidra patches](patches/ghidra/README.md) and matching extension enable bank-local fetch. The default target is 12.3 DEV.
 
 ### Build
 
@@ -87,7 +87,7 @@ GHIDRA_BANK_WRAP_REQUIRED=1 python3 scripts/ci/test-bank-boundary.py
 
 [Repair65816BankFallthrough.java](scripts/Repair65816BankFallthrough.java) corrects flow for instructions ending at `$xx:FFFF`. Back up the project first. It skips straddling instructions and manual overrides. A headless argument specifies the report path.
 
-Stock CI runs `python3 scripts/ci/test-bank-boundary.py` as characterization of the known limitation, including the parser and repair probes. The optional stock workflow input `require_bank_wrap` deliberately fails on linear fetch. The patched build requires wrapped bytes, the correct successor, and complete forward and backward function flow before any repairs. The default DEV patched-build CI runs for changes to the patch series, staged extension inputs, build script, or strict-test inputs. The optional **Patched Ghidra releases (maintainers only)** workflow runs the five release source builds and the same strict check only on manual dispatch; the ordinary stock matrix is unchanged. See [Design findings](docs/program-bank-boundary-design.md).
+Stock CI runs `python3 scripts/ci/test-bank-boundary.py` as characterization of the known limitation, including the parser and repair probes. The optional stock workflow input `require_bank_wrap` deliberately fails on linear fetch. The patched build requires wrapped bytes, the correct successor, complete forward and backward function flow, and correct simple/basic block coverage, edges and iteration before any repairs. The default DEV patched-build CI runs for changes to the patches, staged extension inputs, build script, or strict-test inputs. The optional **Patched Ghidra releases (maintainers only)** workflow runs the five release source builds and the same strict check only on manual dispatch; the ordinary stock matrix is unchanged. See [Design findings](docs/program-bank-boundary-design.md).
 
 ## CPU changes
 

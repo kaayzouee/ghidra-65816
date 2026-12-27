@@ -83,6 +83,7 @@ def main() -> None:
         coexistence_diagnostics = {}
         parser_probes = {}
         function_body_passed = False
+        basic_block_passed = False
         for line in output.read_text(encoding="utf-8").splitlines():
             fields = dict(field.split("=", 1) for field in line.split("|"))
             case = fields.pop("case")
@@ -91,6 +92,8 @@ def main() -> None:
                 parser_probes[label] = fields
             elif case == "functionbody":
                 function_body_passed = fields["passed"] == "1"
+            elif case == "basicblock":
+                basic_block_passed = fields["passed"] == "1"
             elif case == "coexist":
                 actual[case] = {"coexists": fields["coexists"] == "1"}
                 coexistence_diagnostics = fields
@@ -114,6 +117,9 @@ def main() -> None:
             if not function_body_passed:
                 raise AssertionError("Wrapped function flow regression failed:\n" + completed.stdout)
             print("PASS: forward and backward flow include all four function bytes.")
+            if not basic_block_passed:
+                raise AssertionError("Wrapped basic block regression failed:\n" + completed.stdout)
+            print("PASS: simple/basic blocks preserve wrapped bytes, edge, and iteration.")
             return
 
         expected_parser_probes = {

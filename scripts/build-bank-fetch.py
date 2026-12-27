@@ -15,37 +15,37 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "https://github.com/NationalSecurityAgency/ghidra.git"
 PATCH_DIR = ROOT / "patches/ghidra"
 DEFAULT_TARGET = "12.3-dev"
-# Each tuple pins the source commit, patch filenames, and resulting Git tree.
+# Each tuple pins the source commit, patch filename, and resulting Git tree.
 TARGETS = {
     "12.3-dev": (
         "c5dfd33d93f7368e8a8b569c18a5d33af834e4f8",
-        ("0001-bank-local-fetch.patch", "0002-follow-flow-wrapped-range.patch"),
-        "95b40ca08faad10983d1bcbf8b00a3dc822a5b09",
+        "bank-fetch-12.3-dev.patch",
+        "1b9eb64252e264186a9a124384116b57c63310f1",
     ),
     "12.1": (
         "7e89d94e3478f0b1931c34882a0f606fdb06961f",
-        ("bank-fetch-12.1.patch",),
-        "e4f046d028c7a9dd4c50336fdd8ee4b6929eeeef",
+        "bank-fetch-12.1.patch",
+        "c7fa47c1babefafe04b2554caa924b9208048a3f",
     ),
     "12.1.2": (
         "c0f584bf229fffba61b36431f3ce30c0c3e4e682",
-        ("bank-fetch-12.1.patch",),
-        "6646ca9514cc16b2939eef446a382f884499438f",
+        "bank-fetch-12.1.patch",
+        "3390bc125226dc5ff219b1dfa0b077a8330c88f0",
     ),
     "12.1.3": (
         "8b4c91d4d5bd1549622bfbade0df199585b98365",
-        ("bank-fetch-12.1.patch",),
-        "09bd26ea372b0dae2c5c76fc552fe46df3456eb4",
+        "bank-fetch-12.1.patch",
+        "e80d0c877fee3bcdc24abc8b6eb6a258c01505de",
     ),
     "12.1.4": (
         "8b6bbb857accdfa20dc5b2f5dea471178c2e9fbc",
-        ("bank-fetch-12.1.patch",),
-        "b9547e2560b03c932e6207ad023e56709e98b468",
+        "bank-fetch-12.1.patch",
+        "acff745ad571c8085528eafa0f778646d6a105f6",
     ),
     "12.2": (
         "8ca9077040cc43cd790babcfccf19475622a3e9a",
-        ("bank-fetch-12.2.patch",),
-        "6525b4d37db30319292981c53cdb2b76e92986c9",
+        "bank-fetch-12.2.patch",
+        "d32deacb4d06225e42a358036b5515a593ac7c13",
     ),
 }
 
@@ -70,7 +70,7 @@ def check_source(source, base):
 
 
 def prepare(output, source, target):
-    base, patches, patched_tree = TARGETS[target]
+    base, filename, patched_tree = TARGETS[target]
     if source:
         check_source(source, base)
     output.mkdir(parents=True, exist_ok=False)
@@ -84,12 +84,11 @@ def prepare(output, source, target):
         run(core, "git", "config", "--local", "core.longpaths", "true")
     run(core, "git", "checkout", "--detach", base)
     check_source(core, base)
-    for filename in patches:
-        patch = PATCH_DIR / filename
-        run(core, "git", "apply", "--index", "--check", patch)
-        run(core, "git", "apply", "--index", patch)
+    patch = PATCH_DIR / filename
+    run(core, "git", "apply", "--index", "--check", patch)
+    run(core, "git", "apply", "--index", patch)
     if git(core, "write-tree") != patched_tree:
-        raise SystemExit("Patched Ghidra tree differs from the pinned patch series")
+        raise SystemExit("Patched Ghidra tree differs from the pinned patch")
     if source and (source / "dependencies/downloads").is_dir():
         shutil.copytree(source / "dependencies/downloads", core / "dependencies/downloads")
     return core

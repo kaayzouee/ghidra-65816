@@ -1,33 +1,9 @@
-From 4c664da917e11262f587b5c752ca46c0441bbf1f Mon Sep 17 00:00:00 2001
-From: Enn Queue <kaayzouee@gmail.com>
-Date: Wed, 23 Dec 2026 10:54:00 +0700
-Subject: [PATCH] Disassembler: Support bank-local instruction fetch and extent
+Ghidra bank-local instruction fetch, extent, and block flow
 
----
- Ghidra/Framework/SoftwareModeling/README.md   |   6 +
- .../plugin/processors/sleigh/PcodeEmit.java   |   3 +-
- .../sleigh/SleighInstructionPrototype.java    |   3 +-
- .../processors/sleigh/SleighLanguage.java     |  22 +++
- .../sleigh/SleighParserContext.java           |  10 +-
- .../java/ghidra/app/util/PseudoCodeUnit.java  |  38 ++--
- .../ghidra/app/util/PseudoDisassembler.java   |   4 +-
- .../ghidra/app/util/PseudoInstruction.java    |  14 +-
- .../program/database/code/CodeManager.java    | 177 ++++++++++++++++--
- .../program/database/code/CodeUnitDB.java     |  20 +-
- .../database/code/CodeUnitRecordIterator.java |   3 +-
- .../program/database/code/InstructionDB.java  |  24 ++-
- .../database/code/PrototypeManager.java       |   4 +-
- .../program/database/mem/MemoryMapDB.java     |  11 +-
- .../program/disassemble/Disassembler.java     |  17 +-
- .../program/disassemble/ReDisassembler.java   |  13 +-
- .../lang/GhidraLanguagePropertyKeys.java      |   3 +
- .../model/lang/InstructionAddressing.java     | 170 +++++++++++++++++
- .../program/model/lang/InstructionBlock.java  |  18 +-
- .../program/model/lang/InstructionSet.java    |  24 +--
- .../ghidra/program/model/lang/Language.java   |   4 +
- .../program/model/listing/Instruction.java    |  16 +-
- 22 files changed, 505 insertions(+), 99 deletions(-)
- create mode 100644 Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/lang/InstructionAddressing.java
+Original fetch patch: Enn Queue <kaayzouee@gmail.com>,
+kaayzouee/ghidra commit 4c664da917e11262f587b5c752ca46c0441bbf1f.
+Consolidates the follow-flow and simple/basic block fixes; see README.md for
+source pins and licensing.
 
 diff --git a/Ghidra/Framework/SoftwareModeling/README.md b/Ghidra/Framework/SoftwareModeling/README.md
 index bc897b5244..8598421835 100644
@@ -991,6 +967,434 @@ index f488344154..e58fca566c 100644
  			for (Address to : instruction.getFlows()) {
  				recordContext(to);
  				state.addFlow(Flow.branch(instruction, to));
+diff --git a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/FollowFlow.java b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/FollowFlow.java
+index 794aac4e824a..1bb53445f8db 100644
+--- a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/FollowFlow.java
++++ b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/FollowFlow.java
+@@ -384,4 +384,8 @@
+ 				delaySlotSet.add(instr.getMinAddress(),instr.getMaxAddress());
+ 			}
+ 			flowAddressSet.addRange(currentInstr.getMinAddress(), end);
++			AddressRange wrapped = currentInstr.getWrappedRange();
++			if (wrapped != null) {
++				flowAddressSet.add(wrapped);
++			}
+ 			followInstruction(instructionStack, flowAddressSet, currentInstr);
+@@ -481,6 +485,10 @@
+ 				break;
+ 			end = instr.getMaxAddress();
+ 		}
+ 		flowAddressSet.addRange(currentInstr.getMinAddress(), end);
++		AddressRange wrapped = currentInstr.getWrappedRange();
++		if (wrapped != null) {
++			flowAddressSet.add(wrapped);
++		}
+ 
+ 		return currentInstr;
+diff --git a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleBlockIterator.java b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleBlockIterator.java
+index 740773900548108e82f238dd3a988154b48903a2..04ad1a183c20d90eb81a21a07199c5bebd3bea04 100644
+--- a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleBlockIterator.java
++++ b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleBlockIterator.java
+@@ -15,6 +15,9 @@
+  */
+ package ghidra.program.model.block;
+ 
++import java.util.HashSet;
++import java.util.Set;
++
+ import ghidra.program.model.address.*;
+ import ghidra.program.model.listing.*;
+ import ghidra.util.exception.CancelledException;
+@@ -35,11 +38,11 @@ public class SimpleBlockIterator implements CodeBlockIterator {
+ 	// occur strictly after nextAddr
+ 	private Address nextAddr = null;
+ 	// set by iterators with an address range set restriction
+-	private AddressSetView addrSet = null;
+-	// set by iterators with an address range set restriction
+-	private AddressRangeIterator rangeIter = null;
++	private final AddressRangeIterator rangeIter;
++	private AddressRange range;
+ 	private SimpleBlockModel model = null;
+ 	private TaskMonitor monitor;
++	private final Set<Address> returnedDisjointBlocks = new HashSet<>();
+ 
+ 	/**
+ 	 * Creates a new iterator that will iterate over the entire
+@@ -73,7 +76,6 @@ public class SimpleBlockIterator implements CodeBlockIterator {
+ 		this.model = model;
+ 		this.monitor = monitor != null ? monitor : TaskMonitor.DUMMY;
+ 		listing = model.getProgram().getListing();
+-		addrSet = set;
+ 		rangeIter = set.getAddressRanges();
+ 		nextAddr = set.getMinAddress();
+ 		if (nextAddr == null) {
+@@ -83,9 +85,9 @@ public class SimpleBlockIterator implements CodeBlockIterator {
+ 			nextBlock = model.getFirstCodeBlockContaining(nextAddr, monitor);
+ 		}
+ 		if (nextBlock != null) {
+-			nextAddr = nextBlock.getMaxAddress();
++			nextAddr = nextBlock.getRangeContaining(nextAddr).getMaxAddress();
+ //        	// Data block only included if it references an instruction
+-			CodeUnit codeUnit = listing.getCodeUnitAt(nextBlock.getMinAddress());
++			CodeUnit codeUnit = listing.getCodeUnitAt(nextBlock.getFirstStartAddress());
+ 			if (codeUnit instanceof Data) {
+ //        		if (!dataReferencesInstruction((Data)codeUnit)) {
+ 				nextBlock = null;
+@@ -103,7 +105,11 @@ public class SimpleBlockIterator implements CodeBlockIterator {
+ 			return true;
+ 		}
+ 
+-		getNextInSet();
++		do {
++			getNextInSet();
++		}
++		while (nextBlock != null && nextBlock.getNumAddressRanges() > 1 &&
++			returnedDisjointBlocks.contains(nextBlock.getFirstStartAddress()));
+ 
+ 		return (nextBlock != null);
+ 	}
+@@ -117,6 +123,9 @@ public class SimpleBlockIterator implements CodeBlockIterator {
+ 			hasNext();
+ 		}
+ 		CodeBlock retBlock = nextBlock;
++		if (retBlock != null && retBlock.getNumAddressRanges() > 1) {
++			returnedDisjointBlocks.add(retBlock.getFirstStartAddress());
++		}
+ 		nextBlock = null;
+ 		return retBlock;
+ 	}
+@@ -128,52 +137,38 @@ public class SimpleBlockIterator implements CodeBlockIterator {
+ 	 * @throws CancelledException if the monitor cancels the operation.
+ 	 */
+ 	private void getNextInSet() throws CancelledException {
+-		// find next address that has a valid block;
+-		Address addr = getNextAddress(nextAddr);
+-
+-		// if the instruction's start address is in our set
+-		// then we have our block
+-		if (addr != null && addrSet.contains(addr)) {
+-			nextBlock = model.getCodeBlockAt(addr, monitor);
+-			if (nextBlock != null) {
+-				nextAddr = nextBlock.getMaxAddress();
+-				return;
+-			}
++		nextBlock = null;
++		if (nextAddr == null) {
++			return;
+ 		}
+-
+-		// otherwise we're out of our current address range in
+-		// our address range set so we find the next address range
+-		// with a min address >= the instructions address and
+-		// look for a block there
+-		//nextAddr = instr.getMaxAddress();
+-		while (rangeIter.hasNext()) {
+-			AddressRange range = rangeIter.next();
+-
+-			if (nextAddr.compareTo(range.getMinAddress()) >= 0) {
+-				continue;
++		while (range != null || rangeIter.hasNext()) {
++			monitor.checkCancelled();
++			if (range == null) {
++				range = rangeIter.next();
+ 			}
+-
+-			nextBlock = getFirstInRange(range);
+-			// if we find a block we're done
+-			if (nextBlock != null) {
+-				nextAddr = nextBlock.getMaxAddress();
+-				return;
++			if (range.getMaxAddress().compareTo(nextAddr) > 0) {
++				nextBlock = getFirstInRange(range);
++				if (nextBlock != null) {
++					return;
++				}
+ 			}
+-			// if we find no block then there's no block in the
+-			// current range and we can move on to the next one
++			range = null;
+ 		}
+-		nextBlock = null;
+ 	}
+ 
+ 	/**
+-	 * Find the next Address that starts a valid block
++	 * Find the next instruction or a bank start that may contain wrapped bytes.
+ 	 */
+ 	private Address getNextAddress(Address addr) {
+ 
+ 		Instruction instr = listing.getInstructionAfter(addr);
+-		Address instrAddr = instr != null ? instr.getMinAddress() : null;
+-
+-		return instrAddr;
++		if (instr == null) {
++			return null;
++		}
++		Address instrAddr = instr.getMinAddress();
++		Address bankStart = model.getProgram().getLanguage().getInstructionAddressing()
++				.bankStart(instrAddr);
++		return bankStart.compareTo(addr) > 0 ? bankStart : instrAddr;
+ // ?? ITERATOR HAS BEEN MODIFIED TO ONLY RETURN INSTRUCTION BLOCKS
+ 
+ //        Data data = getDefinedDataAfter(addr);
+@@ -246,16 +241,15 @@ public class SimpleBlockIterator implements CodeBlockIterator {
+ 	 * @throws CancelledException if the monitor cancels the operation.
+ 	 */
+ 	private CodeBlock getFirstInRange(AddressRange range) throws CancelledException {
+-		Address addr = range.getMinAddress();
+-		if (addr == null) {
+-			return null;
+-		}
++		Address addr = range.contains(nextAddr) ? nextAddr.next() : range.getMinAddress();
+ 		do {
+ 			CodeBlock block = model.getFirstCodeBlockContaining(addr, monitor);
+ 			if (block != null) {
+-				CodeUnit codeUnit = listing.getCodeUnitAt(block.getMinAddress());
+-				if (codeUnit instanceof Instruction)
++				CodeUnit codeUnit = listing.getCodeUnitAt(block.getFirstStartAddress());
++				if (codeUnit instanceof Instruction) {
++					nextAddr = block.getRangeContaining(addr).getMaxAddress();
+ 					return block;
++				}
+ // ?? ITERATOR HAS BEEN MODIFIED TO ONLY RETURN INSTRUCTION BLOCKS
+ 
+ //		    	if (codeUnit instanceof Data) {
+diff --git a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleBlockModel.java b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleBlockModel.java
+index 449d48c42b516b994b92ed92c4b94ace52a1da35..bc347f6da6fa8df7ca9a0beb315cb1fc15d75f97 100644
+--- a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleBlockModel.java
++++ b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleBlockModel.java
+@@ -170,7 +170,7 @@ public class SimpleBlockModel implements CodeBlockModel {
+ 				throw new CancelledException();
+ 			}
+ 			Address fallThru = instr.getFallThrough();
+-			if (fallThru == null) {
++			if (fallThru == null || endsAtBankBoundary(instr, fallThru)) {
+ 				break;
+ 			}
+ 			Instruction nextInstr = listing.getInstructionAt(fallThru);
+@@ -182,6 +182,7 @@ public class SimpleBlockModel implements CodeBlockModel {
+ 			end = instr.getMaxAddress();
+ 		}
+ 		Address exitPt = instr.getMinAddress();
++		AddressRange wrapped = instr.getWrappedRange();
+ 
+ 		// if last instruction has delay slots, include them in block too
+ 		int slotCnt = instr.getDelaySlotDepth();
+@@ -230,7 +231,26 @@ public class SimpleBlockModel implements CodeBlockModel {
+ 		for (int i = 0; i < cnt; i++) {
+ 			entryPts[i + 1] = additionalEntryPts.get(i);
+ 		}
+-		return createSimpleBlock(entryPts, begin, end);
++		AddressSet addresses = new AddressSet(begin, end);
++		if (wrapped != null) {
++			addresses.add(wrapped);
++		}
++		return createSimpleBlock(entryPts, addresses);
++	}
++
++	/**
++	 * Keep block entry instructions in address order even when the processor's PC wraps.
++	 * A straddling instruction belongs to the block that contains its opcode.
++	 */
++	private boolean endsAtBankBoundary(Instruction instr, Address fallThru) {
++		return instr.getWrappedRange() != null || isBankedBackwardFallthrough(instr, fallThru);
++	}
++
++	boolean isBankedBackwardFallthrough(Instruction instr, Address fallThru) {
++		Address start = instr.getMinAddress();
++		return fallThru != null && start.getAddressSpace().equals(fallThru.getAddressSpace()) &&
++			fallThru.compareTo(start) <= 0 &&
++			program.getLanguage().getInstructionAddressing().isBanked(start);
+ 	}
+ 
+ 	/**
+@@ -254,19 +274,18 @@ public class SimpleBlockModel implements CodeBlockModel {
+ 	 * @return CodeBlock
+ 	 */
+ 	protected CodeBlock createSimpleDataBlock(Address start, Address end) {
+-		return createSimpleBlock(new Address[] { start }, start, end);
++		return createSimpleBlock(new Address[] { start }, new AddressSet(start, end));
+ 	}
+ 
+ 	/**
+-	 * Create a new block over an address range with one or more entry-points.
++	 * Create a new block over an address set with one or more entry-points.
+ 	 * @param entryPts an array of entry-point addresses for the block.
+-	 * @param begin the first address in the range.
+-	 * @param end last address in the range.
++	 * @param addresses the addresses occupied by the block.
+ 	 * @return CodeBlock
+ 	 */
+-	private CodeBlock createSimpleBlock(Address[] entryPts, Address begin, Address end) {
+-		CodeBlock block = new CodeBlockImpl(this, entryPts, new AddressSet(begin, end));
+-		foundBlockMap.addObject(block, begin, end);
++	private CodeBlock createSimpleBlock(Address[] entryPts, AddressSet addresses) {
++		CodeBlock block = new CodeBlockImpl(this, entryPts, addresses);
++		foundBlockMap.addObject(block, addresses);
+ 		return block;
+ 	}
+ 
+@@ -460,7 +479,7 @@ public class SimpleBlockModel implements CodeBlockModel {
+ 			try {
+ 				Address addr = instruction.getMinAddress();
+ 				Instruction chkInstr = listing.getInstructionContaining(addr.subtractNoWrap(1));
+-				if (chkInstr != null && chkInstr.getMaxAddress().compareTo(addr) >= 0) {
++				if (chkInstr != null && chkInstr.contains(addr)) {
+ 					return false;
+ 				}
+ 			}
+@@ -484,7 +503,7 @@ public class SimpleBlockModel implements CodeBlockModel {
+ 		try {
+ 			Address addr = previous.getMinAddress();
+ 			Instruction chkInstr = listing.getInstructionContaining(addr.subtractNoWrap(1));
+-			if (chkInstr != null && chkInstr.getMaxAddress().compareTo(addr) >= 0) {
++			if (chkInstr != null && chkInstr.contains(addr)) {
+ 				return true;
+ 			}
+ 		}
+@@ -497,7 +516,8 @@ public class SimpleBlockModel implements CodeBlockModel {
+ 		}
+ 
+ 		// If fall-from instruction has a flow-type reference, return true
+-		return !previous.hasFallthrough() || hasEndOfBlockFlow(previous);
++		return !previous.hasFallthrough() || hasEndOfBlockFlow(previous) ||
++			endsAtBankBoundary(previous, instruction.getMinAddress());
+ 	}
+ 
+ 	/**
+diff --git a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleDestReferenceIterator.java b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleDestReferenceIterator.java
+index e2a6504a1e738e3f8ff4f7d9f5d27b39a23e675c..976abfd406acf347decff1c5576adc6e67e6e104 100644
+--- a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleDestReferenceIterator.java
++++ b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleDestReferenceIterator.java
+@@ -108,13 +108,15 @@ public class SimpleDestReferenceIterator implements CodeBlockReferenceIterator {
+ 		SimpleBlockModel model = (SimpleBlockModel)m;
+ 		boolean includeExternals = model.externalsIncluded();
+ 		
+-		Address start = block.getMinAddress();
++		Address start = block.getFirstStartAddress();
+ 		Address end = block.getMaxAddress();
+ 		if (start == null || start.isExternalAddress())
+ 			return 0;
+ 			
+ 		int count = 0;
+ 		Listing listing = model.getListing();
++		Instruction next = getSuccessor(model, listing.getInstructionContaining(end));
++		Address implicitFrom = next != null ? next.getFallFrom() : null;
+ 		ReferenceIterator refIter = model.getProgram().getReferenceManager().getReferenceIterator(start);
+ 		Instruction instr = null;
+ 		while (refIter.hasNext()) {
+@@ -160,6 +162,10 @@ public class SimpleDestReferenceIterator implements CodeBlockReferenceIterator {
+     		
+     		// Handle other FlowType reference
+     		else {
++				if (next != null && refType.isFallthrough() && fromAddr.equals(implicitFrom) &&
++					ref.getToAddress().equals(next.getMinAddress())) {
++					implicitFrom = null;
++				}
+     			// Add FlowType references
+     			queueDestReference(
+     				blockRefQueue, 
+@@ -195,27 +201,24 @@ public class SimpleDestReferenceIterator implements CodeBlockReferenceIterator {
+ 			
+ 		}
+         
+-        // Check for single fall-through destination
+-        instr = listing.getInstructionContaining(end);
+-        if (instr != null) {
+-        	instr = instr.getNext();
+-        	if (instr != null) {
+-        		Address addr = instr.getFallFrom();
+-        		if (addr != null && addr.compareTo(end) <= 0) {
+-					queueDestReference(
+-						blockRefQueue,
+-						block,
+-						addr,
+-						instr.getMinAddress(),
+-						RefType.FALL_THROUGH);
+-					++count;
+-        		}
+-	        }
+-        }
+-
++		if (implicitFrom != null && block.contains(implicitFrom)) {
++			queueDestReference(blockRefQueue, block, implicitFrom, next.getMinAddress(),
++				RefType.FALL_THROUGH);
++			++count;
++		}
+ 		return count;
+-    }
+- 
++	}
++
++	private static Instruction getSuccessor(SimpleBlockModel model, Instruction last) {
++		if (last == null) {
++			return null;
++		}
++		Address fallThru = last.getFallThrough();
++		return model.isBankedBackwardFallthrough(last, fallThru)
++				? model.getListing().getInstructionAt(fallThru)
++				: last.getNext();
++	}
++
+     /**
+      * Process a data reference for possible indirection.  Update block reference queue 
+      * with indirect block references.
+diff --git a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleSourceReferenceIterator.java b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleSourceReferenceIterator.java
+index 6cc28c92d3b834cf1797880215d0a6c61736965c..68fb7f9b63e0acefefa88ab83e7abf0701d22c92 100644
+--- a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleSourceReferenceIterator.java
++++ b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/block/SimpleSourceReferenceIterator.java
+@@ -107,13 +107,14 @@ public class SimpleSourceReferenceIterator implements CodeBlockReferenceIterator
+ 			throw new IllegalArgumentException();	
+ 		SimpleBlockModel model = (SimpleBlockModel) m;
+ 		
+-        Address start = block.getMinAddress();
++        Address start = block.getFirstStartAddress();
+         if (start == null)
+         	return 0;
+         	
+         int count = 0;
+ 		Listing listing = model.getListing();
+ 		Instruction instr = listing.getInstructionAt(start);
++		Address fallFrom = instr != null ? instr.getFallFrom() : null;
+ 		
+         // get the references from the symbol table.
+         ReferenceManager refMgr = model.getProgram().getReferenceManager();
+@@ -131,6 +132,10 @@ public class SimpleSourceReferenceIterator implements CodeBlockReferenceIterator
+     			
+     			// Handle FlowType reference 
+     			if (refType.isFlow()) {
++					if (refType.isFallthrough() && start.equals(entryPts[n]) &&
++						ref.getFromAddress().equals(fallFrom)) {
++						fallFrom = null;
++					}
+     				queueDestReference(
+     					blockRefQueue,
+     					block, 
+@@ -159,20 +164,10 @@ public class SimpleSourceReferenceIterator implements CodeBlockReferenceIterator
+     		}
+     	}
+ 
+-        // Get single fall-from address for instruction block		
+- 		if (instr != null) {
+- 			Address fallAddr = instr.getFallFrom();
+- 			if (fallAddr != null) {
+- 				queueDestReference(
+-					blockRefQueue,
+-					block, 
+-        			start,
+-        			fallAddr,
+-        			RefType.FALL_THROUGH,
+-        			monitor);
+-        		++count;
+- 			}
+- 		}
++		if (fallFrom != null) {
++			queueDestReference(blockRefQueue, block, start, fallFrom, RefType.FALL_THROUGH, monitor);
++			++count;
++		}
+         return count;
+     }
+  
 diff --git a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/lang/GhidraLanguagePropertyKeys.java b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/lang/GhidraLanguagePropertyKeys.java
 index 90c64e710c..b9ccd75664 100644
 --- a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/model/lang/GhidraLanguagePropertyKeys.java
@@ -1331,6 +1735,3 @@ index 8203d29ff5..38afa54e88 100644
  	/**
  	 * If a specific operand is a pure {@link Register}, return it
  	 * 
--- 
-2.54.0.windows.1
-
