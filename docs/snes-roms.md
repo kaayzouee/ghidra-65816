@@ -18,7 +18,9 @@ LoROM maps upper 32 KiB windows. HiROM maps full cartridge banks and upper syste
 
 LoROM SRAM uses banks `$70–$7D` and `$F0–$FF`, with full banks below 2 MiB ROM size and lower halves otherwise. HiROM uses `$6000–$7FFF` in banks `$20–$3F` and `$A0–$BF`.
 
-Native and emulation vector words are labeled. Only `RESET` seeds disassembly. Check mode and widths before following other targets. The bounded RESET preview can skip overlapping vectors; indirect or ambiguous targets need review.
+Native and emulation vector words are labeled. Only `RESET` seeds disassembly. On fresh imports the loader carries the reset E/M/X state to a single unambiguous fall-through or direct jump target before analysis. It skips calls and conditional or computed transfers. It also skips an initial `XCE` because the incoming Carry is unknown.
+
+Check mode and widths before following other targets. The bounded RESET preview can skip overlapping vectors. Existing programs retain their previous decoding.
 
 ## Hardware labels
 

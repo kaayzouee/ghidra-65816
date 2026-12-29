@@ -8,6 +8,7 @@ import ghidra.app.script.GhidraScript;
 import ghidra.app.script.GhidraScriptUtil;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.listing.CommentType;
+import ghidra.program.model.symbol.RefType;
 
 public class G65816SnesCheck extends GhidraScript {
     private void check(boolean condition, String detail) {
@@ -203,11 +204,11 @@ public class G65816SnesCheck extends GhidraScript {
         }
     }
 
-    private void hardwareReference(int pc, String name) {
+    private void hardwareReference(int pc, String name, RefType type) {
         var from = toAddr(pc);
         check(Arrays.stream(getReferencesFrom(from)).anyMatch(r -> {
             var symbol = getSymbolAt(r.getToAddress());
-            return symbol != null && symbol.getName().equals(name);
+            return symbol != null && symbol.getName().equals(name) && r.getReferenceType() == type;
         }), "Missing " + name + " reference from " + getInstructionAt(from));
     }
 
@@ -286,7 +287,6 @@ public class G65816SnesCheck extends GhidraScript {
                     rom(0x708000, prefix + 0x180000, 0);
                 }
             }
-            vectors(ramSize == 0, size == (hi ? 0x10000 : 0x8000));
             var vector = toAddr(0xfffc);
             var target = toAddr(0x8000);
             check(getDataAt(vector).getLength() == 2, "reset vector word");
@@ -300,14 +300,18 @@ public class G65816SnesCheck extends GhidraScript {
                 check(BigInteger.ONE.equals(ctx.getValue(ctx.getRegister(field), target, false)), field);
             }
             if (mode.equals("analysis")) {
-                check(getInstructionAt(toAddr(0x8002)) != null, "auto-analysis missed JMP at 00:8002");
-                check(disassemble(toAddr(0x8010)), "MMIO instructions");
-                analyzeChanges(currentProgram);
-                hardwareReference(0x8010, "INIDISP");
-                hardwareReference(0x8014, "RDNMI_80");
+                var load = getInstructionAt(toAddr(0x8002));
+                check(load != null && "LDX".equals(load.getMnemonicString()) &&
+                    load.getLength() == 2 && load.getScalar(0).getUnsignedValue() == 0x17 &&
+                    toAddr(0x8004).equals(load.getFallThrough()), "RESET successor: " + load);
+                check(getInstructionAt(toAddr(0x8005)) == null, "spurious BRK inside STA");
+                hardwareReference(0x8004, "INIDISP", RefType.WRITE);
+                hardwareReference(0x8008, "RDNMI_80", RefType.READ);
+                check(getInstructionAt(toAddr(0x800c)) != null, "auto-analysis missed JMP at 00:800C");
             }
+            vectors(ramSize == 0, size == (hi ? 0x10000 : 0x8000));
             for (int bank : new int[] { 0, 0x80 }) {
-                var branch = toAddr((bank << 16) + 0x8002);
+                var branch = toAddr((bank << 16) + 0x800c);
                 new DisassembleCommand(branch, new AddressSet(branch), false).applyTo(currentProgram, monitor);
                 check(getInstructionAt(branch).getFlows()[0].equals(toAddr((bank << 16) + 0x8000)),
                     "bank-local JMP at " + branch);

@@ -16,6 +16,7 @@ import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.data.WordDataType;
 import ghidra.program.model.lang.LanguageCompilerSpecPair;
 import ghidra.program.model.listing.CommentType;
+import ghidra.program.model.listing.ContextChangeException;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.mem.MemoryBlock;
@@ -54,6 +55,22 @@ public class SnesRomLoader extends AbstractProgramWrapperLoader {
         }
         for (var destination : instruction.getFlows()) {
             pending.add(destination);
+        }
+    }
+
+    private static void seedResetContinuation(Program program, Instruction reset, AddressSet successors)
+            throws ContextChangeException {
+        var flow = reset.getFlowType();
+        if (successors.getNumAddresses() != 1 || flow.isCall() || flow.isComputed() ||
+                flow.isConditional() || "XCE".equals(reset.getMnemonicString())) {
+            return;
+        }
+        var next = successors.getMinAddress();
+        var context = program.getProgramContext();
+        var base = context.getBaseContextRegister();
+        var existing = context.getFlowValue(context.getNonDefaultValue(base, next));
+        if (program.getListing().isUndefined(next, next) && (existing == null || !existing.hasAnyValue())) {
+            context.setRegisterValue(next, next, context.getFlowValue(reset.getRegisterValue(base)));
         }
     }
 
@@ -176,6 +193,7 @@ public class SnesRomLoader extends AbstractProgramWrapperLoader {
             addSuccessors(successors, reset);
             successors = successors.intersect(mem.getExecuteSet());
             if (!successors.isEmpty()) {
+                seedResetContinuation(program, reset, successors);
                 program.createAddressSetPropertyMap("CodeMap").add(successors);
             }
             program.getSymbolTable().createLabel(vector, "VEC_RESET_EMULATION", SourceType.IMPORTED);
