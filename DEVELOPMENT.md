@@ -99,4 +99,15 @@ The optional full SingleStepTests workflow runs 25,600 cases. Restrict manual di
 
 Update version, date, SHA-256, Java and Gradle together in `.github/workflows/sleigh.yml`. Use [official releases](https://github.com/NationalSecurityAgency/ghidra/releases). Validate the full SingleStepTests pin separately.
 
+## Release notes
+
+Follow the [Ghidra release description](https://github.com/NationalSecurityAgency/ghidra/releases) format for every release. Keep the description short and use these four entries in order:
+
+- **What's New:** one brief summary of the changes since the previous release.
+- **Change History:** a GitHub comparison link from the previous release tag to the new tag.
+- **Getting Started:** link to the installation guide at the new tag.
+- **SHA-256:** include the actual SHA-256 digest for each uploaded release asset, with its filename. Generate or verify the digests against the final assets and attach a matching checksum manifest when publishing multiple assets.
+
+Do not reuse checksums from an older release or publish a release with missing expected assets.
+
 See [Contributing](CONTRIBUTING.md) for PR requirements.
