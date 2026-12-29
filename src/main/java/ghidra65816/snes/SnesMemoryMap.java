@@ -45,7 +45,7 @@ final class SnesMemoryMap {
                 }
             }
             int low = cart.hiRom() && !system ? 0 : 0x8000;
-            int offset = (bank * stride + (cart.hiRom() ? low : 0)) & (cart.size() - 1);
+            int offset = cart.romOffset(bank * stride + (cart.hiRom() ? low : 0));
             int source = cart.romAddress(offset);
             if (base + low != source) {
                 windows.add(new Window(Kind.ROM, base + low, 0x10000 - low, source, true));

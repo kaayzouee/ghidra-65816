@@ -250,6 +250,17 @@ public class G65816SnesCheck extends GhidraScript {
             if (size > 0x10000) {
                 rom(hi ? 0x410000 : 0x028000, prefix + 0x10000, 0x5a);
             }
+            if (size == 0x180000) {
+                rom(0x2fffff, 0x17ffff, 0x72);
+                rom(0x308000, 0x100000, 0x83);
+                rom(0x408000, 0, 0xa9);
+            }
+            if (size == 0x280000) {
+                rom(0xe7ffff, prefix + 0x27ffff, 0x72);
+                for (int bank : new int[] { 0xe8, 0xf0, 0xf8 }) {
+                    rom(bank << 16, prefix + 0x200000, 0x83);
+                }
+            }
             for (int addr : new int[] { 0x002000, 0x006000, 0x8020ff, 0x9f7fff }) {
                 check(mem.getBlock(toAddr(addr)) == null, "system hole " + addr);
             }

@@ -26,7 +26,7 @@ def fixture(folder, hi, prefix, size, ram_code=0):
     rom[header + 21] = 0x31 if hi else 0x20
     rom[header + 22] = (1 if hi else 2) if ram_code else 0
     rom[header + 24] = ram_code
-    rom[header + 23] = size.bit_length() - 11
+    rom[header + 23] = (size - 1).bit_length() - 10
     rom[header + 60:header + 62] = b"\x00\x80"
     code = 0x8000 if hi else 0
     rom[code:code + 15] = bytes.fromhex("a9 42 a2 17 8f 00 21 00 af 10 42 80 4c 00 80")
@@ -36,6 +36,13 @@ def fixture(folder, hi, prefix, size, ram_code=0):
         rom[start:start + 7] = bytes.fromhex("a9 34 12 a2 78 56 40")
     if size > 0x10000:
         rom[0x10000] = 0x5a
+    if size in (0x180000, 0x280000):
+        rom[-0x80000] = 0x83
+        rom[header + 28:header + 30] = b"\xff\xff"
+        repeats = 1 if size == 0x180000 else 3
+        checksum = sum(rom + rom[-0x80000:] * repeats) & 0xffff
+        rom[header + 28:header + 30] = (checksum ^ 0xffff).to_bytes(2, "little")
+        rom[header + 30:header + 32] = checksum.to_bytes(2, "little")
     suffix = f"-ram{ram_code}" if ram_code else ""
     path = folder / f"{'hi' if hi else 'lo'}-{prefix}-{size}{suffix}.bin"
     path.write_bytes(bytes(prefix) + rom)
@@ -95,6 +102,8 @@ def run():
         fixture(roms, False, 0, 0x100000, 3)
         fixture(roms, False, 512, 0x200000, 5)
         fixture(roms, True, 512, 0x20000, 1)
+        fixture(roms, False, 0, 0x180000)
+        fixture(roms, True, 512, 0x280000, 3)
         flow = folder / "flow"
         flow.mkdir()
         reset_fixtures(flow, (roms / "lo-0-32768.bin").read_bytes())
