@@ -29,8 +29,7 @@ def fixture(folder, hi, prefix, size, ram_code=0):
     rom[header + 23] = size.bit_length() - 11
     rom[header + 60:header + 62] = b"\x00\x80"
     code = 0x8000 if hi else 0
-    rom[code:code + 6] = bytes.fromhex("a9 42 4c 00 80 ea")
-    rom[code + 16:code + 25] = bytes.fromhex("8f 00 21 00 af 10 42 80 60")
+    rom[code:code + 15] = bytes.fromhex("a9 42 a2 17 8f 00 21 00 af 10 42 80 4c 00 80")
     rom[-1] = 0x72
     for addr in (0x8123, 0x8234, 0x8345, 0x8500):
         start = code + addr - 0x8000
