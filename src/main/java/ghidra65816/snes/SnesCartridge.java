@@ -2,10 +2,15 @@ package ghidra65816.snes;
 
 import java.io.IOException;
 import ghidra.app.util.bin.ByteProvider;
+import ghidra.app.util.importer.MessageLog;
 
 /** Geometry accepted by the SNES loader. All offsets here exclude the copier prefix. */
 record SnesCartridge(boolean hiRom, int prefix, int size, int reset, int sramSize) {
     static SnesCartridge detect(ByteProvider file) throws IOException {
+        return detect(file, null);
+    }
+
+    static SnesCartridge detect(ByteProvider file, MessageLog log) throws IOException {
         long length = file.length();
         int prefix = (int) (length % 0x8000);
         if ((prefix != 0 && prefix != 512) || length - prefix < 0x8000 || length - prefix > 0x400000) {
@@ -16,7 +21,8 @@ record SnesCartridge(boolean hiRom, int prefix, int size, int reset, int sramSiz
         if (irregular && size != 0x180000 && size != 0x280000 && size != 0x300000) {
             return null;
         }
-        int checksum = 0;
+        int headerOffset = 0;
+        int checksum = -1;
         SnesCartridge result = null;
         for (int header : new int[] { 0x7fc0, 0xffc0 }) {
             if (header + 64 > size) {
@@ -52,13 +58,33 @@ record SnesCartridge(boolean hiRom, int prefix, int size, int reset, int sramSiz
             if (irregular && (!checksumPair || (!hiRom && size == 0x180000 && ramCode != 0))) {
                 return null;
             }
-            checksum = word(bytes, 30);
+            headerOffset = prefix + header;
+            checksum = checksumPair ? word(bytes, 30) : -1;
             result = new SnesCartridge(hiRom, prefix, size, reset, ramCode == 0 ? 0 : 1024 << ramCode);
         }
         if (irregular && result != null && result.expandedChecksum(file) != checksum) {
             return null;
         }
+        if (!irregular && result != null && log != null) {
+            result.checkRegularChecksum(file, log, headerOffset, checksum);
+        }
         return result;
+    }
+
+    private void checkRegularChecksum(ByteProvider file, MessageLog log, int headerOffset, int checksum)
+            throws IOException {
+        String header = "%s header at file offset $%06X".formatted(hiRom ? "HiROM" : "LoROM", headerOffset);
+        if (checksum < 0) {
+            log.appendMsg("SNES ROM", header + " accepted using the title because the checksum " +
+                "and complement disagree. Verify the mapping and RESET vector.");
+            return;
+        }
+        int actual = expandedChecksum(file);
+        if (actual != checksum) {
+            log.appendMsg("SNES ROM", header +
+                " declares checksum $%04X but the payload sums to $%04X. Check the dump or patch."
+                    .formatted(checksum, actual));
+        }
     }
 
     private static int capacity(int size) {
