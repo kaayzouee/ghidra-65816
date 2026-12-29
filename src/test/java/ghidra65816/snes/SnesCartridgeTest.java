@@ -43,6 +43,55 @@ class SnesCartridgeTest {
         }
     }
 
+    private static void checksumHeaderAndLastByte(byte[] image, int start, int copies) {
+        int sum = 510 + copies * Byte.toUnsignedInt(image[image.length - 1]);
+        for (int i = start; i < start + 64; i++) {
+            if (i < start + 28 || i >= start + 32) {
+                sum += Byte.toUnsignedInt(image[i]);
+            }
+        }
+        image[start + 28] = (byte) ~sum;
+        image[start + 29] = (byte) (~sum >> 8);
+        image[start + 30] = (byte) sum;
+        image[start + 31] = (byte) (sum >> 8);
+    }
+
+    @Test
+    void twoRegionCartridges() throws Exception {
+        for (boolean hi : new boolean[] { false, true }) {
+            for (int prefix : new int[] { 0, 512 }) {
+                for (int size : new int[] { 0x180000, 0x280000, 0x300000 }) {
+                    int first = size == 0x180000 ? 0x100000 : 0x200000;
+                    int copies = size == 0x280000 ? 4 : 2;
+                    byte[] image = new byte[prefix + size];
+                    Arrays.fill(image, 0, prefix, (byte) 7);
+                    int start = prefix + (hi ? 0xffc0 : 0x7fc0);
+                    header(image, start, hi, first == 0x100000 ? 11 : 12);
+                    image[image.length - 1] = (byte) 0x91;
+                    assertNull(detect(image));
+                    checksumHeaderAndLastByte(image, start, copies);
+                    var cart = detect(image);
+                    assertEquals(new SnesCartridge(hi, prefix, size, 0x8000, 0), cart);
+                    var windows = SnesMemoryMap.plan(cart);
+                    assertEquals(size, windows.stream().filter(w -> !w.alias() && w.kind() == SnesMemoryMap.Kind.ROM)
+                        .mapToInt(SnesMemoryMap.Window::size).sum());
+                    for (int offset = size; offset < 0x400000; offset += cart.bankSize()) {
+                        int logical = offset % (2 * first);
+                        int source = logical < first ? logical : first + (logical - first) % (size - first);
+                        assertTrue(windows.contains(new SnesMemoryMap.Window(SnesMemoryMap.Kind.ROM,
+                            cart.romAddress(offset), cart.bankSize(), cart.romAddress(source), true)));
+                    }
+                    image[image.length - 1]++;
+                    assertNull(detect(image));
+                    image[start + 22] = 2;
+                    image[start + 24] = 3;
+                    checksumHeaderAndLastByte(image, start, copies);
+                    assertEquals(hi || size >= 0x200000, detect(image) != null);
+                }
+            }
+        }
+    }
+
     @Test
     void conventionalRamHeaders() throws Exception {
         for (boolean hi : new boolean[] { false, true }) {

@@ -8,11 +8,15 @@ record SnesCartridge(boolean hiRom, int prefix, int size, int reset, int sramSiz
     static SnesCartridge detect(ByteProvider file) throws IOException {
         long length = file.length();
         int prefix = (int) (length % 0x8000);
-        long size = length - prefix;
-        if ((prefix != 0 && prefix != 512) || size < 0x8000 || size > 0x400000 ||
-                Long.bitCount(size) != 1) {
+        if ((prefix != 0 && prefix != 512) || length - prefix < 0x8000 || length - prefix > 0x400000) {
             return null;
         }
+        int size = (int) (length - prefix);
+        boolean irregular = Integer.bitCount(size) != 1;
+        if (irregular && size != 0x180000 && size != 0x280000 && size != 0x300000) {
+            return null;
+        }
+        int checksum = 0;
         SnesCartridge result = null;
         for (int header : new int[] { 0x7fc0, 0xffc0 }) {
             if (header + 64 > size) {
@@ -20,7 +24,7 @@ record SnesCartridge(boolean hiRom, int prefix, int size, int reset, int sramSiz
             }
             byte[] bytes = file.readBytes(prefix + header, 64);
             int reset = word(bytes, 60);
-            if (reset < 0x8000 || bytes[23] != Long.numberOfTrailingZeros(size) - 10) {
+            if (reset < 0x8000 || bytes[23] != Integer.numberOfTrailingZeros(capacity(size)) - 10) {
                 continue;
             }
             boolean checksumPair = (word(bytes, 28) ^ word(bytes, 30)) == 0xffff;
@@ -45,9 +49,39 @@ record SnesCartridge(boolean hiRom, int prefix, int size, int reset, int sramSiz
                     reset == 0xfffc || reset == 0xfffd) {
                 return null;
             }
-            result = new SnesCartridge(hiRom, prefix, (int) size, reset, ramCode == 0 ? 0 : 1024 << ramCode);
+            if (irregular && (!checksumPair || (!hiRom && size == 0x180000 && ramCode != 0))) {
+                return null;
+            }
+            checksum = word(bytes, 30);
+            result = new SnesCartridge(hiRom, prefix, size, reset, ramCode == 0 ? 0 : 1024 << ramCode);
+        }
+        if (irregular && result != null && result.expandedChecksum(file) != checksum) {
+            return null;
         }
         return result;
+    }
+
+    private static int capacity(int size) {
+        return Integer.highestOneBit(size - 1) << 1;
+    }
+
+    int romOffset(int logical) {
+        int offset = logical & (capacity(size) - 1);
+        if (offset < size) {
+            return offset;
+        }
+        int first = Integer.highestOneBit(size);
+        return first + (offset - first) % (size - first);
+    }
+
+    private int expandedChecksum(ByteProvider file) throws IOException {
+        int sum = 0;
+        for (int offset = 0; offset < capacity(size); offset += bankSize()) {
+            for (byte value : file.readBytes(prefix + romOffset(offset), bankSize())) {
+                sum += Byte.toUnsignedInt(value);
+            }
+        }
+        return sum & 0xffff;
     }
 
     private static int word(byte[] bytes, int offset) {
