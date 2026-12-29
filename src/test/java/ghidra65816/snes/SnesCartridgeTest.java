@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 import ghidra.app.util.bin.ByteArrayProvider;
+import ghidra.app.util.importer.MessageLog;
 
 class SnesCartridgeTest {
     private static void header(byte[] image, int start, boolean hi, int sizeCode) {
@@ -54,6 +55,33 @@ class SnesCartridgeTest {
         image[start + 29] = (byte) (~sum >> 8);
         image[start + 30] = (byte) sum;
         image[start + 31] = (byte) (sum >> 8);
+    }
+
+    @Test
+    void regularChecksumWarningsPreserveSelection() throws Exception {
+        byte[] image = new byte[512 + 0x20000];
+        Arrays.fill(image, 0, 512, (byte) 7);
+        int start = 512 + 0xffc0;
+        header(image, start, true, 7);
+        var log = new MessageLog();
+        try (var file = new ByteArrayProvider(image)) {
+            var expected = new SnesCartridge(true, 512, 0x20000, 0x8000, 0);
+            assertEquals(expected, SnesCartridge.detect(file, log));
+            assertTrue(log.toString().contains("HiROM header at file offset $0101C0"));
+            assertTrue(log.toString().contains("title"));
+            log.clear();
+            checksumHeaderAndLastByte(image, start, 1);
+            assertEquals(expected, SnesCartridge.detect(file, log));
+            assertFalse(log.hasMessages());
+            image[512]++;
+            assertEquals(expected, SnesCartridge.detect(file));
+            assertEquals(expected, SnesCartridge.detect(file, log));
+            assertTrue(log.toString().contains("payload sums to"));
+            log.clear();
+            header(image, 512 + 0x7fc0, false, 7);
+            assertNull(SnesCartridge.detect(file, log));
+            assertFalse(log.hasMessages());
+        }
     }
 
     @Test

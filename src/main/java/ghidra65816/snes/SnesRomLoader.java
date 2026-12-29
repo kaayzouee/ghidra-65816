@@ -137,7 +137,7 @@ public class SnesRomLoader extends AbstractProgramWrapperLoader {
         var file = settings.provider();
         var monitor = settings.monitor();
         monitor.checkCancelled();
-        var cart = SnesCartridge.detect(file);
+        var cart = SnesCartridge.detect(file, settings.log());
         if (cart == null) {
             throw new IOException("Unsupported or ambiguous SNES cartridge header or geometry");
         }
