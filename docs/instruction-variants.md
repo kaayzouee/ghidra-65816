@@ -37,8 +37,22 @@ comparisons and shifts, and refines it on BCC/BCS. XCE exchanges E and Carry. Un
 Carry gives both possible XCE transitions. Entering emulation forces M and X high.
 Other conditional branches keep both paths. Repeated states are visited once.
 
-Direct calls lead into the callee with no assumed return state. Native PLP stops because
-the stacked status is unknown. Emulation PLP retains narrow widths and loses Carry.
+PHP saves M, X and Carry on the current path. PLP restores those bits from the newest
+tracked save. E stays unchanged and emulation keeps both widths narrow. Without a
+known save, native PLP stops at `unknown-pulled-status`. Emulation PLP continues
+with unknown Carry.
+
+For example, run `08 E2 30 08 28 28 A9 12 EA 60` with entry `all`. At the inner PLP
+all four native paths have M=X=1. Their outer saves still differ. After the second PLP
+each path decodes LDA with its original width.
+
+The explorer assumes a working stack and retains the four newest consecutive status
+saves. A fifth PHP drops the oldest save. Pulling past the retained saves reaches unknown
+status. Other pushes and pulls, SP writes, XCE, calls and possible stack writes (including
+stores and memory read-modify-write operations) discard all tracked saves. It does not
+infer PEA values or model interrupts or external writes between instructions.
+
+Direct calls lead into the callee with no assumed return state.
 Returns, indirect transfers, interrupts, waits, stops, block moves and WDM end exploration.
 Inspect these sites independently. Use the existing [recovery scripts](cpu-state.md) for
 supported proofs. A length, flow or fall-through override at a visited start blocks that
@@ -48,9 +62,13 @@ Use the [matched bank-aware pair](../INSTALL.md#patched-ghidra) for instructions
 straddle a program bank or end at its last byte. Stock runs conservatively stop at those
 sites. Truncated or unreadable instructions and mismatched fetch bytes also stop the path.
 A maximum of 256 distinct nodes is processed per invocation. Restart from a pending PC
-and mode to investigate further, remembering that each run starts with unknown Carry.
+and mode to investigate further, remembering that each run starts with unknown Carry and no tracked saves.
 
-## JSON version 1
+## JSON version 2
+
+Version 2 adds `saved` to **every** key, including roots, edge targets and frontier
+entries. Consumers must include it in node identity. The version 1 key can merge
+distinct paths before PLP. Re-export old graphs to recover those paths.
 
 This export is a snapshot for comparing control flow and raw P-code. It cannot certify
 that an instruction can safely be recompiled. Keep the input, language build and memory
@@ -59,14 +77,17 @@ alone cannot detect program edits or changed mappings.
 
 | Field | Meaning |
 |---|---|
-| `schemaVersion` | Integer 1. Reject unknown versions. |
+| `schemaVersion` | Integer 2. Reject unknown versions. |
 | `language`, `languageVersion`, `space` | Ghidra language ID, major.minor and logical address space. |
 | `executableSHA256` | Original input digest when available. |
 | `roots`, `frontier` | Requested entry keys and keys still pending when the budget ran out. |
 | `nodes` | Breadth-first list. Index by the entire `key` within this export. |
 
 Each key contains a numeric 24-bit `pc`, three-character `emx` and string `carry`
-(`0`, `1` or `?`). Preserve logical banks even where file offsets alias. A node
+(`0`, `1` or `?`). The `saved` array lists M/X/Carry triples newest first. For example,
+`["11?", "001"]` means the next PLP restores narrow widths and unknown Carry, then
+the outer PLP restores wide widths and set Carry in native mode. An empty array means
+no tracked saves. Preserve logical banks even where file offsets alias. A node
 contains hex `bytes` in fetch order, display-only `instruction`, ordered `pcode` and
 `edges`. Each edge has a `kind` (`next`, `branch`, `call`, `C=0` or `C=1`) and a
 full `target` key. The two Carry guards test **incoming** Carry at XCE. Optional `stop`
@@ -89,5 +110,5 @@ STORE include `memorySpace` to identify the space behind the first operand's run
 Scope unique temporaries to one instruction variant.
 Account for SLEIGH context transitions using the edges. Preserve unresolved transfers
 and use a runtime fallback for unsupported semantics, stale bytes or unproven state.
-The script does not model self-modification, infer stack or indirect targets, modify the
+The script does not model self-modification, infer arbitrary stack contents or indirect targets, modify the
 decompiler, or generate executable code.

@@ -45,6 +45,9 @@ STATUS_CASES = [
     "f4 10 20 28 28 a9 12 ea 60",       # PEA high byte after two pulls
     "08 e2 30 08 28 28 a9 12 ea 60",   # Nested PHP saves
     "08 e2 30 48 28 a9 12 ea 60",      # Unknown PHA masks saved status
+    "38 08 18 28 fb 60",               # SEC PHP CLC PLP XCE RTS
+    # Save M/X/C = 00?, 000, 001, 111, 110. SEC changes Carry before the first pull.
+    "08 18 08 38 08 e2 30 08 18 08 38 28 28 28 28 28",
 ]
 ROM = ROM.ljust(0x280, bytes(1)) + b"".join(
     bytes.fromhex(case).ljust(0x10, bytes(1)) for case in STATUS_CASES
@@ -65,29 +68,37 @@ EXPECTED = {
 }
 
 
-def check_variants(path: Path) -> None:
+def variant_key(state):
+    return state["pc"], state["emx"], state["carry"], tuple(state["saved"])
+
+
+def variant_nodes(path: Path) -> dict:
     graph = json.loads(path.read_text(encoding="utf-8"))
 
-    def key(state):
-        return state["pc"], state["emx"], state["carry"]
-
-    nodes = {key(node["key"]): node for node in graph["nodes"]}
-    if graph["schemaVersion"] != 1 or len(nodes) != 7 or graph["frontier"]:
-        raise AssertionError(f"Expected the complete seven-node join graph, got {list(nodes)}")
+    nodes = {variant_key(node["key"]): node for node in graph["nodes"]}
+    if graph["schemaVersion"] != 2 or len(nodes) != len(graph["nodes"]) or graph["frontier"]:
+        raise AssertionError(f"Expected a complete v2 graph with unique keys: {path}")
     for node in nodes.values():
         for edge in node["edges"]:
-            if key(edge["target"]) not in nodes:
+            if variant_key(edge["target"]) not in nodes:
                 raise AssertionError(f"Dangling variant edge: {edge}")
 
+    return nodes
+
+
+def check_variants(path: Path) -> None:
+    nodes = variant_nodes(path)
+    if len(nodes) != 7:
+        raise AssertionError(f"Expected the seven-node join graph, got {list(nodes)}")
     for mode, encoded, width, successor in (
         ("000", "a912ea", 2, 0x8247),
         ("010", "a912", 1, 0x8246),
     ):
-        lda = nodes[0x8244, mode, "?"]
+        lda = nodes[0x8244, mode, "?", ()]
         if lda["bytes"] != encoded or not lda["instruction"].startswith("LDA "):
             raise AssertionError(f"Unexpected LDA variant: {lda}")
-        if [(e["kind"], key(e["target"])) for e in lda["edges"]] != [
-            ("next", (successor, mode, "?"))
+        if [(e["kind"], variant_key(e["target"])) for e in lda["edges"]] != [
+            ("next", (successor, mode, "?", ()))
         ]:
             raise AssertionError(f"Wrong LDA successor: {lda}")
         # A and C share register offset 0x10. Only the wide load writes both bytes.
@@ -96,9 +107,53 @@ def check_variants(path: Path) -> None:
             op["opcode"] == "COPY" and op.get("output") == accumulator for op in lda["pcode"]
         ):
             raise AssertionError(f"Wrong accumulator write: {lda}")
-    nop = nodes[0x8246, "010", "?"]
+    nop = nodes[0x8246, "010", "?", ()]
     if nop["instruction"] != "NOP" or nop["pcodeStatus"] != "empty" or nop["pcode"]:
         raise AssertionError(f"Expected NOP with empty P-code: {nop}")
+
+
+def check_status_variants(nested: Path, masked: Path) -> None:
+    nodes = variant_nodes(nested)
+    # All native paths have live M=X=1 at the inner PLP, but distinct outer saves.
+    for mode in ("000", "001", "010", "011", "111"):
+        live = "111" if mode == "111" else "011"
+        outer = mode[1:] + "?"
+        for pc, saved, target in (
+            (0x82d4, ("11?", outer), (0x82d5, live, "?", (outer,))),
+            (0x82d5, (outer,), (0x82d6, mode, "?", ())),
+        ):
+            pull = nodes[pc, live, "?", saved]
+            if [variant_key(e["target"]) for e in pull["edges"]] != [target]:
+                raise AssertionError(f"Incorrect nested PLP transfer: {pull}")
+        lda = nodes[0x82d6, mode, "?", ()]
+        if lda["bytes"] != ("a912ea" if mode[1] == "0" else "a912"):
+            raise AssertionError(f"Wrong LDA after nested PLP: {lda}")
+    pull = variant_nodes(masked)[0x82e4, "011", "?", ()]
+    if pull["edges"] or pull.get("stop") != "unknown-pulled-status":
+        raise AssertionError(f"PHA should hide the PHP save: {pull}")
+
+
+def check_saved_carry_and_limit(carry: Path, limit: Path) -> None:
+    xce = variant_nodes(carry)[0x82f4, "000", "1", ()]
+    if [(e["kind"], variant_key(e["target"])) for e in xce["edges"]] != [
+        ("C=1", (0x82f5, "111", "0", ()))
+    ]:
+        raise AssertionError(f"XCE should use the restored Carry: {xce}")
+
+    nodes = variant_nodes(limit)
+    saved = ("110", "111", "001", "000")
+    current = (0x830b, "011", "1", saved)
+    for pc, (mode, bit) in enumerate(
+        (("011", "0"), ("011", "1"), ("000", "1"), ("000", "0")), start=0x830c
+    ):
+        pull = nodes[current]
+        saved = saved[1:]
+        current = (pc, mode, bit, saved)
+        if [variant_key(e["target"]) for e in pull["edges"]] != [current]:
+            raise AssertionError(f"Wrong PLP restoration at the save limit: {pull}")
+    last = nodes[current]
+    if last["edges"] or last.get("stop") != "unknown-pulled-status":
+        raise AssertionError(f"Fifth PLP should stop after eviction: {last}")
 
 
 def main() -> None:
@@ -117,6 +172,10 @@ def main() -> None:
         shutil.copy2(ROOT / "scripts" / "Recover65816DataReferences.java", scripts)
         shutil.copy2(ROOT / "scripts" / "Explore65816Variants.java", scripts)
         variants = work / "variants.json"
+        nested = work / "nested.json"
+        masked = work / "masked.json"
+        carry = work / "carry.json"
+        limit = work / "limit.json"
         join_report = work / "xce-joins.txt"
         command = [
             analyze_headless(GHIDRA), str(project), "issues",
@@ -125,6 +184,10 @@ def main() -> None:
             "-noanalysis", "-scriptPath", str(scripts),
             "-postScript", "G65816IssueCheck.java", str(output), "8000", "8032", str(variants),
             "-postScript", "Flag65816XceCarryJoins.java", str(join_report),
+            "-postScript", "Explore65816Variants.java", "82d0", "all", str(nested),
+            "-postScript", "Explore65816Variants.java", "82e0", "000", str(masked),
+            "-postScript", "Explore65816Variants.java", "82f0", "000", str(carry),
+            "-postScript", "Explore65816Variants.java", "8300", "000", str(limit),
             "-deleteProject",
         ]
         completed = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -141,6 +204,8 @@ def main() -> None:
             raise AssertionError("Headless test did not produce decompiler output")
 
         check_variants(variants)
+        check_status_variants(nested, masked)
+        check_saved_carry_and_limit(carry, limit)
         actual = {}
         for line in listing.splitlines():
             fields = line.split("|")
