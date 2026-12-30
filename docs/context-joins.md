@@ -17,4 +17,6 @@ Stock Ghidra 12.1.4 listed LDA/3 here. In a scratch headless import, calling `Li
 
 [CodeManager](https://github.com/NationalSecurityAgency/ghidra/blob/Ghidra_12.1.4_build/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/database/code/CodeManager.java) looks up one instruction by address in `getInstructionAt`. Its `checkValidAddressRange` rejects overlapping instructions. SLEIGH can decode either context. A single listing in the same address space cannot retain both. The optional program-bank fetch patch changes instruction fetch across banks and does not solve this problem.
 
+To explore both paths in one program, run [Explore65816Variants.java](instruction-variants.md) from `008240` with entry `000`. It uses separate decode contexts and leaves the primary listing unchanged.
+
 For comparison, import twice and disassemble the target with each incoming state. This duplicates analysis but preserves both interpretations. Overlays need explicit mapping and separate references. A path-sensitive core listing would need context-aware instruction keys, references, function bodies and decompiler flow. A local warning avoids choosing one interpretation for all paths.

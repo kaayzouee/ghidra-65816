@@ -19,6 +19,7 @@ For isolated PLP and XCE continuations before function creation, see [opt-in sta
 
 Check incoming M/X/E state. Unknown stack values, Carry and conflicting paths can prevent inference.
 
+- [Explore65816Variants.java](instruction-variants.md) compares possible instruction widths and exports a bounded graph without changing the program.
 - [Flag65816XceCarryJoins.java](../scripts/Flag65816XceCarryJoins.java) marks suspect `XCE` paths with Warning bookmarks.
 - [Repair65816CalleeWidths.java](../scripts/Repair65816CalleeWidths.java) checks native direct calls with isolated immediate continuations. It requires a straight-line caller history of at most 48 instructions without incoming references, calls, PLP or XCE. It follows width-only SEP/REP, four balanced PHP/PLP saves per frame, relative branches and three nested calls. All paths must return with matching RTS/RTL and agree on M/X within 48 visits. Conflicts are printed. Equates, bookmarks, imported and user references prevent repair.
 

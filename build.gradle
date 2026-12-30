@@ -42,7 +42,8 @@ buildExtension {
         def path = entry.path.substring(entry.path.indexOf('/') + 1)
         if (path == 'data/languages/65816.sla') {
             if (entry.file != compiledLanguage.get().asFile) entry.exclude()
-        } else if (path in ['scripts/Flag65816XceCarryJoins.java', 'scripts/Repair65816BankFallthrough.java',
+        } else if (path in ['scripts/Explore65816Variants.java', 'scripts/Flag65816XceCarryJoins.java',
+                            'scripts/Repair65816BankFallthrough.java',
                             'scripts/Repair65816CalleeWidths.java', 'scripts/Repair65816Status.java',
                             'scripts/Recover65816DataReferences.java']) {
             entry.path = "${project.name}/ghidra_scripts/${entry.name}"
