@@ -17,6 +17,15 @@ import ghidra.program.model.symbol.RefType;
 import ghidra.program.model.symbol.SourceType;
 
 public class G65816IssueCheck extends GhidraScript {
+    private String listingSnapshot(Register context) {
+        StringBuilder result = new StringBuilder();
+        for (Instruction i : currentProgram.getListing().getInstructions(true)) {
+            result.append(i.getAddress()).append('|').append(i.getLength()).append('|')
+                .append(i).append('|').append(i.getRegisterValue(context)).append('\n');
+        }
+        return result.toString();
+    }
+
     private void checkWidth(long offset, int length, int m, int x, int e) {
         Instruction i = currentProgram.getListing().getInstructionAt(toAddr(offset));
         if (i == null || !"LDA".equals(i.getMnemonicString()) || i.getLength() != length
@@ -239,6 +248,12 @@ public class G65816IssueCheck extends GhidraScript {
                 if (!joinCommand.applyTo(currentProgram, monitor)) {
                     throw new AssertionError("Join disassembly failed: " + joinCommand.getStatusMsg());
                 }
+            }
+
+            String before = listingSnapshot(context);
+            runScript("Explore65816Variants.java", new String[] { "008240", "000", args[3] });
+            if (!before.equals(listingSnapshot(context))) {
+                throw new AssertionError("Variant exploration changed the listing or decode context");
             }
 
             for (Instruction instruction : currentProgram.getListing().getInstructions(true)) {

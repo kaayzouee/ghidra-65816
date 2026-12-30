@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run a focused headless disassembly regression against the installed Ghidra."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -64,6 +65,42 @@ EXPECTED = {
 }
 
 
+def check_variants(path: Path) -> None:
+    graph = json.loads(path.read_text(encoding="utf-8"))
+
+    def key(state):
+        return state["pc"], state["emx"], state["carry"]
+
+    nodes = {key(node["key"]): node for node in graph["nodes"]}
+    if graph["schemaVersion"] != 1 or len(nodes) != 7 or graph["frontier"]:
+        raise AssertionError(f"Expected the complete seven-node join graph, got {list(nodes)}")
+    for node in nodes.values():
+        for edge in node["edges"]:
+            if key(edge["target"]) not in nodes:
+                raise AssertionError(f"Dangling variant edge: {edge}")
+
+    for mode, encoded, width, successor in (
+        ("000", "a912ea", 2, 0x8247),
+        ("010", "a912", 1, 0x8246),
+    ):
+        lda = nodes[0x8244, mode, "?"]
+        if lda["bytes"] != encoded or not lda["instruction"].startswith("LDA "):
+            raise AssertionError(f"Unexpected LDA variant: {lda}")
+        if [(e["kind"], key(e["target"])) for e in lda["edges"]] != [
+            ("next", (successor, mode, "?"))
+        ]:
+            raise AssertionError(f"Wrong LDA successor: {lda}")
+        # A and C share register offset 0x10. Only the wide load writes both bytes.
+        accumulator = {"space": "register", "offset": "10", "size": width}
+        if lda["pcodeStatus"] != "generated" or not any(
+            op["opcode"] == "COPY" and op.get("output") == accumulator for op in lda["pcode"]
+        ):
+            raise AssertionError(f"Wrong accumulator write: {lda}")
+    nop = nodes[0x8246, "010", "?"]
+    if nop["instruction"] != "NOP" or nop["pcodeStatus"] != "empty" or nop["pcode"]:
+        raise AssertionError(f"Expected NOP with empty P-code: {nop}")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="65816-issue-test-") as temporary:
         work = Path(temporary)
@@ -78,13 +115,15 @@ def main() -> None:
         shutil.copy2(ROOT / "scripts" / "Flag65816XceCarryJoins.java", scripts)
         shutil.copy2(ROOT / "scripts" / "Repair65816Status.java", scripts)
         shutil.copy2(ROOT / "scripts" / "Recover65816DataReferences.java", scripts)
+        shutil.copy2(ROOT / "scripts" / "Explore65816Variants.java", scripts)
+        variants = work / "variants.json"
         join_report = work / "xce-joins.txt"
         command = [
             analyze_headless(GHIDRA), str(project), "issues",
             "-import", str(rom_path), "-loader", "BinaryLoader",
             "-loader-baseAddr", "0x8000", "-processor", "65816:LE:16:default",
             "-noanalysis", "-scriptPath", str(scripts),
-            "-postScript", "G65816IssueCheck.java", str(output), "8000", "8032",
+            "-postScript", "G65816IssueCheck.java", str(output), "8000", "8032", str(variants),
             "-postScript", "Flag65816XceCarryJoins.java", str(join_report),
             "-deleteProject",
         ]
@@ -101,6 +140,7 @@ def main() -> None:
         if not separator:
             raise AssertionError("Headless test did not produce decompiler output")
 
+        check_variants(variants)
         actual = {}
         for line in listing.splitlines():
             fields = line.split("|")
