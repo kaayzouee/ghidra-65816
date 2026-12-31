@@ -48,12 +48,40 @@ each path decodes LDA with its original width.
 
 The explorer assumes a working stack and retains the four newest consecutive status
 saves. A fifth PHP drops the oldest save. Pulling past the retained saves reaches unknown
-status. Other pushes and pulls, SP writes, XCE, calls and possible stack writes (including
+status. Other pushes and pulls, SP writes, XCE and possible stack writes (including
 stores and memory read-modify-write operations) discard all tracked saves. It does not
 infer PEA values or model interrupts or external writes between instructions.
 
-Direct calls lead into the callee with no assumed return state.
-Returns, indirect transfers, interrupts, waits, stops, block moves and WDM end exploration.
+## Direct calls and returns
+
+Native direct JSR and JSL enter the callee with the current flags and a separate status
+history. Each call records the caller's continuation PC, expected RTS or RTL, saved PHP
+history and enclosing call. This distinguishes two calls to a shared routine. The graph
+follows at most three nested calls. A fourth stops at `call-depth-limit`.
+
+A matching return resumes the caller with the **callee's exit flags** and the caller's
+saved PHP history. RTS requires the caller's program bank because it only pulls a 16-bit
+PC. RTL restores the bank as well. For example, import these bytes at `008280` and
+explore from there with `000`.
+
+```text
+C2 30 20 90 82 A9 34 12 A2 78 56 DB 00 00 00 00
+D0 02 E2 30 60
+```
+
+BNE at `008290` can skip SEP. Both paths reach RTS at `008294`. The graph returns
+to `008285` with both `000` and `011`, so LDA consumes three or two bytes. Agreeing
+paths share one successor when their complete keys match. The explorer never rewrites
+the caller's listing.
+
+| Situation | Result |
+|---|---|
+| Wrong return type, outstanding PHP saves or RTS in another bank | Stop at `mismatched-return`, `unbalanced-return` or `return-bank-mismatch`. |
+| SP change, other stack traffic, possible stack write, XCE or PHP overflow in a callee | `lost-return-state` discards all pending returns. Ordinary instruction flow can continue without them. |
+| Emulation-mode direct call | Follow the callee without a frame and mark `unknown-return-state`. |
+
+A return without a tracked call, indirect transfers, interrupts, waits, stops, block moves
+and WDM end exploration.
 Inspect these sites independently. Use the existing [recovery scripts](cpu-state.md) for
 supported proofs. A length, flow or fall-through override at a visited start blocks that
 node. Other listing information, including saved processor context, is not a seed.
@@ -62,9 +90,17 @@ Use the [matched bank-aware pair](../INSTALL.md#patched-ghidra) for instructions
 straddle a program bank or end at its last byte. Stock runs conservatively stop at those
 sites. Truncated or unreadable instructions and mismatched fetch bytes also stop the path.
 A maximum of 256 distinct nodes is processed per invocation. Restart from a pending PC
-and mode to investigate further, remembering that each run starts with unknown Carry and no tracked saves.
+and mode to investigate further, remembering that each run starts with unknown Carry, no tracked saves
+and no caller.
 
-## JSON version 2
+## JSON versions 2 and 3
+
+Graphs with tracked native calls use **version 3**. Include the entire optional `frame`
+in every key comparison, including frontier entries. Its `resume` is the numeric logical
+continuation PC. Its `expected` is `RTS` or `RTL`, `saved` is the suspended caller's
+status history, and optional `caller` is the enclosing frame. A `return` edge removes
+one frame. A missing frame means there is no proven caller. Consumers that only support
+version 2 must reject version 3. Graphs without frames retain the version 2 format.
 
 Version 2 adds `saved` to **every** key, including roots, edge targets and frontier
 entries. Consumers must include it in node identity. The version 1 key can merge
@@ -77,7 +113,7 @@ alone cannot detect program edits or changed mappings.
 
 | Field | Meaning |
 |---|---|
-| `schemaVersion` | Integer 2. Reject unknown versions. |
+| `schemaVersion` | Integer 2 or 3. Reject unknown versions. |
 | `language`, `languageVersion`, `space` | Ghidra language ID, major.minor and logical address space. |
 | `executableSHA256` | Original input digest when available. |
 | `roots`, `frontier` | Requested entry keys and keys still pending when the budget ran out. |
@@ -89,10 +125,9 @@ Each key contains a numeric 24-bit `pc`, three-character `emx` and string `carry
 the outer PLP restores wide widths and set Carry in native mode. An empty array means
 no tracked saves. Preserve logical banks even where file offsets alias. A node
 contains hex `bytes` in fetch order, display-only `instruction`, ordered `pcode` and
-`edges`. Each edge has a `kind` (`next`, `branch`, `call`, `C=0` or `C=1`) and a
+`edges`. Each edge has a `kind` (`next`, `branch`, `call`, `return` (v3), `C=0` or `C=1`) and a
 full `target` key. The two Carry guards test **incoming** Carry at XCE. Optional `stop`
-records a terminal instruction or a reason exploration is incomplete. A call can have
-both a target and a stop. Blocked nodes have no instruction bytes. An empty frontier
+records a terminal instruction or a reason exploration is incomplete. A node can have both successors and a stop if only part of the flow is known. Blocked nodes have no instruction bytes. An empty frontier
 only means the queue drained.
 
 Check each node's `pcodeStatus` separately from its edges and `stop` reason.
