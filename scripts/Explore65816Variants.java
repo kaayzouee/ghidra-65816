@@ -31,17 +31,30 @@ import ghidra.program.model.pcode.Varnode;
 public class Explore65816Variants extends GhidraScript {
     private static final int LIMIT = 256;
     private static final int MAX_SAVES = 4;
+    private static final int MAX_CALLS = 3;
     private static final List<String> MODES = List.of("000", "001", "010", "011", "111");
 
-    // Saved M/X/C triples are part of identity even when live flags agree.
-    private record Key(int pc, String emx, String carry, List<String> saved) {
+    // A shared callee must return to the caller that reached it.
+    private record Frame(int resume, String expected, List<String> saved, Frame caller) {
+        int depth() {
+            return caller == null ? 1 : 1 + caller.depth();
+        }
+
+        @Override public String toString() {
+            return "%s@%06X".formatted(expected, resume) + saved
+                + (caller == null ? "" : "/" + caller);
+        }
+    }
+
+    private record Key(int pc, String emx, String carry, List<String> saved, Frame frame) {
         Key(int pc, String emx, String carry) {
-            this(pc, emx, carry, List.of());
+            this(pc, emx, carry, List.of(), null);
         }
 
         @Override public String toString() {
             return "%06X E/M/X=%s C=%s".formatted(pc, emx, carry)
-                + (saved.isEmpty() ? "" : " saved=" + saved);
+                + (saved.isEmpty() ? "" : " saved=" + saved)
+                + (frame == null ? "" : " via=" + frame);
         }
     }
 
@@ -100,7 +113,7 @@ public class Explore65816Variants extends GhidraScript {
         // Other stack traffic, SP changes and writes that could alias the stack.
         return switch (op) {
             case "PHA", "PHB", "PHD", "PHK", "PHX", "PHY", "PEA", "PEI", "PER",
-                 "PLA", "PLB", "PLD", "PLX", "PLY", "TXS", "TCS", "JSR", "JSL",
+                 "PLA", "PLB", "PLD", "PLX", "PLY", "TXS", "TCS",
                  "STA", "STX", "STY", "STZ", "TRB", "TSB" -> true;
             case "ASL", "LSR", "ROL", "ROR", "INC", "DEC" -> length > 1;
             default -> false;
@@ -111,12 +124,34 @@ public class Explore65816Variants extends GhidraScript {
         String op = i.getMnemonicString();
         String mode = key.emx;
         String carry = key.carry;
-        List<String> saved = invalidatesSaves(op, bytes.length) ? List.of() : key.saved;
+        boolean invalidated = invalidatesSaves(op, bytes.length);
+        List<String> saved = invalidated ? List.of() : key.saved;
+        Frame frame = invalidated ? null : key.frame;
         int next = advance(key.pc, bytes.length);
         switch (op) {
-            case "RTS", "RTL", "RTI", "BRK", "COP", "STP", "WAI", "WDM", "MVN", "MVP":
+            case "RTS", "RTL":
+                if (frame == null) {
+                    return op;
+                }
+                if (!op.equals(frame.expected)) {
+                    return "mismatched-return";
+                }
+                if (!saved.isEmpty()) {
+                    return "unbalanced-return";
+                }
+                // RTS keeps PBR. RTL pulls the caller's bank from the stack.
+                if (op.equals("RTS") && (key.pc >>> 16) != (frame.resume >>> 16)) {
+                    return "return-bank-mismatch";
+                }
+                edges.add(new Edge("return", new Key(frame.resume, mode, carry,
+                    frame.saved, frame.caller)));
+                return null;
+            case "RTI", "BRK", "COP", "STP", "WAI", "WDM", "MVN", "MVP":
                 return op;
             case "PHP":
+                if (saved.size() == MAX_SAVES) {
+                    frame = null; // Evicting a byte loses proof of stack balance.
+                }
                 List<String> pushed = new ArrayList<>();
                 pushed.add(mode.substring(1) + carry);
                 pushed.addAll(saved.subList(0, Math.min(saved.size(), MAX_SAVES - 1)));
@@ -157,7 +192,7 @@ public class Explore65816Variants extends GhidraScript {
                 if (!carry.equals("0")) {
                     edges.add(new Edge("C=1", new Key(next, "111", oldE)));
                 }
-                return null;
+                return frame == null ? null : "lost-return-state";
             case "CLC": carry = "0"; break;
             case "SEC": carry = "1"; break;
             case "ADC", "SBC", "CMP", "CPX", "CPY", "ASL", "LSR", "ROL", "ROR":
@@ -174,14 +209,23 @@ public class Explore65816Variants extends GhidraScript {
                     !targets[0].getAddressSpace().equals(i.getAddress().getAddressSpace())) {
                 return "unknown-target";
             }
+            int target = (int) targets[0].getOffset();
+            if (flow.isCall()) {
+                if (mode.charAt(0) != '0') {
+                    edges.add(new Edge("call", new Key(target, mode, carry)));
+                    return "unknown-return-state";
+                }
+                if (frame != null && frame.depth() >= MAX_CALLS) {
+                    return "call-depth-limit";
+                }
+                Frame callee = new Frame(next, op.equals("JSR") ? "RTS" : "RTL", saved, frame);
+                edges.add(new Edge("call", new Key(target, mode, carry, List.of(), callee)));
+                return null;
+            }
             boolean testsCarry = op.equals("BCC") || op.equals("BCS");
             String taken = testsCarry ? (op.equals("BCC") ? "0" : "1") : carry;
             if (carry.equals("?") || carry.equals(taken)) {
-                edges.add(new Edge(flow.isCall() ? "call" : "branch",
-                    new Key((int) targets[0].getOffset(), mode, taken, saved)));
-            }
-            if (flow.isCall()) {
-                return "unknown-return-state";
+                edges.add(new Edge("branch", new Key(target, mode, taken, saved, frame)));
             }
             if (!flow.isConditional() || (testsCarry && carry.equals(taken))) {
                 return null;
@@ -193,8 +237,8 @@ public class Explore65816Variants extends GhidraScript {
         if (i.getFallThrough() == null || i.getFallThrough().getOffset() != next) {
             return "unexpected-flow";
         }
-        edges.add(new Edge("next", new Key(next, mode, carry, saved)));
-        return null;
+        edges.add(new Edge("next", new Key(next, mode, carry, saved, frame)));
+        return key.frame != null && frame == null ? "lost-return-state" : null;
     }
 
     private Node blocked(Key k, String reason) {
@@ -273,6 +317,7 @@ public class Explore65816Variants extends GhidraScript {
         List<Key> roots = modes.stream().map(m -> new Key(pc, m, "?")).toList();
         Set<Key> pending = new LinkedHashSet<>(roots);
         Map<Key, Node> nodes = new LinkedHashMap<>();
+        int schemaVersion = 2;
         while (!pending.isEmpty() && nodes.size() < LIMIT) {
             monitor.checkCancelled();
             Key key = pending.iterator().next();
@@ -280,6 +325,9 @@ public class Explore65816Variants extends GhidraScript {
             Node node = visit(key);
             nodes.put(key, node);
             for (Edge edge : node.edges) {
+                if (edge.target.frame != null) {
+                    schemaVersion = 3;
+                }
                 if (!nodes.containsKey(edge.target)) {
                     pending.add(edge.target);
                 }
@@ -289,7 +337,7 @@ public class Explore65816Variants extends GhidraScript {
         }
         println(nodes.size() + " variants, " + pending.size() + " pending at the limit");
         if (args.length == 3) {
-            var graph = new Graph(2, lang.getLanguageID().toString(),
+            var graph = new Graph(schemaVersion, lang.getLanguageID().toString(),
                 lang.getVersion() + "." + lang.getMinorVersion(), currentProgram.getExecutableSHA256(),
                 space.getName(), roots, List.copyOf(nodes.values()), pending);
             monitor.checkCancelled();
